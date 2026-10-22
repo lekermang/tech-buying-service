@@ -50,7 +50,40 @@ export default function SLItemSellModal({ token, item, onClose, onDone }: { toke
   const [emailInput, setEmailInput] = useState("");
   const [emailSending, setEmailSending] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [saleId, setSaleId] = useState<number>(0);
   const sellQtyNum = Math.max(1, Math.min(stockQty, parseInt(sellQty, 10) || 1));
+
+  const sendEmail = async (to: string, saleData?: unknown) => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      setEmailError("Проверьте адрес почты — в нём ошибка");
+      return;
+    }
+    const d = (saleData && typeof saleData === "object" ? saleData : {}) as { operation_id?: number; id?: number };
+    const orderId = d.operation_id || d.id || saleId || Date.now();
+    if (!saleId && (d.operation_id || d.id)) setSaleId(Number(d.operation_id || d.id));
+    setEmailSending(true); setEmailSent(false); setEmailError(null);
+    try {
+      const res = await fetch(SEND_CHECK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Employee-Token": token, "X-Admin-Token": ADMIN_TOKEN },
+        body: JSON.stringify({
+          email: to,
+          check_html: buildSaleCheckHtml(item, Number(amount), payment, Number(orderId)),
+          check_type: "sale",
+          order_id: orderId,
+          client_name: "",
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && j.sent) setEmailSent(true);
+      else setEmailError("Чек не отправился. Проверьте адрес и нажмите «Отправить ещё раз».");
+    } catch {
+      setEmailError("Нет связи. Проверьте интернет и нажмите «Отправить ещё раз».");
+    } finally {
+      setEmailSending(false);
+    }
+  };
 
   // Экран выбора документов после продажи
   const [docsScreen, setDocsScreen] = useState(false);
@@ -73,18 +106,7 @@ export default function SLItemSellModal({ token, item, onClose, onDone }: { toke
     if (r.ok) {
       triggerReaction("item_sold", Number(amount) || undefined);
 
-      // Отправляем чек на email если указан
-      if (emailInput.trim()) {
-        const checkHtml = buildSaleCheckHtml(item, Number(amount), payment, Date.now());
-        setEmailSending(true);
-        fetch(SEND_CHECK_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Admin-Token": ADMIN_TOKEN },
-          body: JSON.stringify({ email: emailInput.trim(), check_html: checkHtml, check_type: "sale", client_name: "" }),
-        }).then(res => res.json()).then(d => {
-          if (d.sent) setEmailSent(true);
-        }).catch(() => {}).finally(() => setEmailSending(false));
-      }
+      if (emailInput.trim()) sendEmail(emailInput.trim(), r.data);
 
       // Загружаем документы и показываем экран выбора
       setDocsLoading(true);
@@ -137,6 +159,42 @@ export default function SLItemSellModal({ token, item, onClose, onDone }: { toke
                 {payment === "cash" ? "Наличные" : payment === "card" ? "Карта" : "Перевод"}
               </div>
             </div>
+          </div>
+
+          {/* Чек на почту */}
+          <div className="rounded-xl bg-[#141414] border border-[#1F1F1F] p-3 space-y-2">
+            <div className="flex items-center gap-1.5 text-[13px] text-white/70">
+              <Icon name="Mail" size={14} className="text-blue-400" />
+              Чек на почту клиенту
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="email"
+                inputMode="email"
+                value={emailInput}
+                onChange={e => { setEmailInput(e.target.value); setEmailSent(false); setEmailError(null); }}
+                placeholder="email@example.com"
+                className="flex-1 min-w-0 px-3 py-2.5 text-[14px] bg-[#0A0A0A] border border-[#1F1F1F] rounded-lg text-white placeholder-white/25 outline-none focus:border-blue-400/50"
+              />
+              <button
+                onClick={() => sendEmail(emailInput.trim())}
+                disabled={emailSending || !emailInput.trim()}
+                className="shrink-0 min-h-[44px] px-3 rounded-lg bg-blue-500 text-white text-[13px] font-semibold disabled:opacity-40 inline-flex items-center gap-1.5"
+              >
+                <Icon name={emailSending ? "Loader2" : "Send"} size={14} className={emailSending ? "animate-spin" : ""} />
+                {emailSending ? "Отправляю" : emailSent || emailError ? "Отправить ещё раз" : "Отправить"}
+              </button>
+            </div>
+            {emailSent && (
+              <div className="flex items-center gap-1.5 text-emerald-400 text-[13px]">
+                <Icon name="CheckCircle2" size={14} />Чек отправлен на {emailInput.trim()}. Если письма нет — пусть клиент проверит «Спам».
+              </div>
+            )}
+            {emailError && (
+              <div className="flex items-center gap-1.5 text-red-300 text-[13px]">
+                <Icon name="AlertCircle" size={14} />{emailError}
+              </div>
+            )}
           </div>
 
           {/* Список документов */}
@@ -316,7 +374,6 @@ export default function SLItemSellModal({ token, item, onClose, onDone }: { toke
               placeholder="email@example.com"
               className="flex-1 px-2.5 py-1.5 text-[12px] bg-[#0A0A0A] border border-[#1F1F1F] rounded-md text-white placeholder-white/20 outline-none focus:border-blue-400/40"
             />
-            {emailSent && <div className="flex items-center gap-1 text-emerald-400 text-[11px]"><Icon name="Check" size={12} />Отправлено</div>}
           </div>
         </div>
 
