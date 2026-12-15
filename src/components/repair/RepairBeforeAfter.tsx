@@ -98,7 +98,7 @@ function Slider({ before, after, accent }: {
     window.addEventListener("mouseup", onUp);
   };
 
-  const onTouchStart = (e: React.TouchEvent) => {
+  const onTouchStart = () => {
     const onMove = (e: TouchEvent) => { setPos(getPos(e.touches[0].clientX)); setMoved(true); };
     const onEnd = () => { window.removeEventListener("touchmove", onMove); window.removeEventListener("touchend", onEnd); };
     window.addEventListener("touchmove", onMove, { passive: true });

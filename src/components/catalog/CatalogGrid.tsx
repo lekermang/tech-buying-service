@@ -131,9 +131,9 @@ interface Props {
 // ─── Main ─────────────────────────────────────────────────────────
 export default function CatalogGrid({
   filteredItems, brandsInCategory, loading, search,
-  activeBrand, activeCategory, activeStorage, activeColor,
+  activeBrand,
   activeFiltersCount, markup, isLoggedIn, onBuy, onAddToCart, onBrandChange,
-  onStorageReset, onColorReset, onResetFilters,
+  onResetFilters,
 }: Props) {
   const [mode, setMode] = useState<"grid" | "list">("grid");
 

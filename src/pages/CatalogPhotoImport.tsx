@@ -31,7 +31,6 @@ export default function CatalogPhotoImport() {
   const [loading, setLoading] = useState(false);
   const [brand, setBrand] = useState("Apple");
   const [search, setSearch] = useState("");
-  const [batchUrl, setBatchUrl] = useState("");
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchResult, setBatchResult] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());

@@ -10,7 +10,6 @@ import {
 const fmt = (n: number) => (n || 0).toLocaleString("ru-RU");
 const fmtDate = (s: string) => new Date(s).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit" });
 const fmtTime = (s: string) => new Date(s).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-const fmtDuration = (sec: number) => sec < 60 ? `${sec}с` : sec < 3600 ? `${Math.floor(sec / 60)}м` : `${Math.floor(sec / 3600)}ч ${Math.floor((sec % 3600) / 60)}м`;
 
 const PAGE_SIZE = 50;
 
@@ -311,6 +310,3 @@ function VisitorRow({ v }: { v: VisitorRow }) {
     </tr>
   );
 }
-
- 
-const _unused = { fmtDuration };

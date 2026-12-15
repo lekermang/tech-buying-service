@@ -36,7 +36,7 @@ def _send_lead_email(subject: str, html: str) -> None:
             s.login(SMTP_USER, password)
             s.sendmail(SMTP_USER, [SMTP_USER], msg.as_string())
     except Exception as e:
-        print(f'[send-lead][email] error: {e}')
+        print('[send-lead][email] notification or storage error')
 
 S3_BUCKET = 'files'
 S3_ENDPOINT = 'https://bucket.poehali.dev'
@@ -86,7 +86,7 @@ def _s3_client():
             config=BotoConfig(signature_version='s3v4'),
         )
     except Exception as e:
-        print(f'[send-lead][S3] init error: {e}')
+        print('[send-lead][S3] notification or storage error')
         return None
 
 
@@ -113,7 +113,7 @@ def upload_lead_photos_to_s3(lead_id: int, photos_b64: list) -> list:
             )
             saved.append({'s3_key': key, 'cdn_url': _cdn_url(key)})
         except Exception as e:
-            print(f'[send-lead][S3] upload {i} failed: {e}')
+            print('[send-lead][S3] notification or storage error')
     if not saved:
         return []
     # Запись в lead_photos
@@ -127,7 +127,7 @@ def upload_lead_photos_to_s3(lead_id: int, photos_b64: list) -> list:
             )
         conn.commit(); cur.close(); conn.close()
     except Exception as e:
-        print(f'[send-lead][S3] db insert error: {e}')
+        print('[send-lead][S3] notification or storage error')
     return saved
 
 
@@ -225,12 +225,12 @@ def send_sms_confirmation(phone: str, lead_id: int, name: str = ''):
             sms_obj = (d.get('sms') or {}).get(digits) or {}
             ok = d.get('status') == 'OK' and sms_obj.get('status') == 'OK'
             if not ok:
-                print(f'[SMS][send-lead] to={digits} fail: {d}')
+                print('[SMS][send-lead] notification or storage error')
             return ok
         except Exception:
             return True
     except Exception as e:
-        print(f'[SMS][send-lead] exception: {e}')
+        print('[SMS][send-lead] notification or storage error')
         return False
 
 
@@ -369,7 +369,7 @@ def handler(event: dict, context) -> dict:
             conn_t.commit(); cur_t.close(); conn_t.close()
             return {'statusCode': 200, 'headers': HEADERS, 'body': json.dumps({'ok': True, 'photo_id': photo_id, 'cdn_url': cdn_url})}
         except Exception as e:
-            print(f'[send-lead][upload_photo_temp] error: {e}')
+            print('[send-lead][upload_photo_temp] notification or storage error')
             return {'statusCode': 500, 'headers': HEADERS, 'body': json.dumps({'error': 'Не удалось загрузить фото'})}
 
     # ── Оценка сайта от клиента (после заявки) ───────────────────────────────
@@ -404,7 +404,7 @@ def handler(event: dict, context) -> dict:
             )
             connr.commit(); curr.close(); connr.close()
         except Exception as e:
-            print(f'[send-lead][rate] error: {e}')
+            print('[send-lead][rate] notification or storage error')
             return {'statusCode': 500, 'headers': HEADERS, 'body': json.dumps({'error': 'Не удалось сохранить оценку'})}
         # Уведомляем сотрудников об оценке (особенно если низкая или есть замечания)
         try:
@@ -424,6 +424,8 @@ def handler(event: dict, context) -> dict:
             pass
         return {'statusCode': 200, 'headers': HEADERS, 'body': json.dumps({'ok': True})}
 
+    if any(not isinstance(body.get(k, ''), str) for k in ('name', 'phone', 'category', 'desc')):
+        return {'statusCode': 400, 'headers': HEADERS, 'body': json.dumps({'error': 'Проверьте поля заявки'})}
     name = body.get('name', '').strip()
     phone = body.get('phone', '').strip()
     category = body.get('category', '').strip()
@@ -436,6 +438,8 @@ def handler(event: dict, context) -> dict:
     if not name or not phone:
         return {'statusCode': 400, 'headers': HEADERS, 'body': json.dumps({'error': 'Имя и телефон обязательны'})}
 
+    if not 7 <= len(re.sub(r'[^0-9]', '', phone)) <= 15:
+        return {'statusCode': 400, 'headers': HEADERS, 'body': json.dumps({'error': 'Проверьте номер телефона'})}
     token = os.environ['TELEGRAM_BOT_TOKEN']
     main_chat_id = os.environ['TELEGRAM_CHAT_ID']
     client_type = body.get('client_type', '').strip()
@@ -459,15 +463,11 @@ def handler(event: dict, context) -> dict:
 
     # ── Регистрируем заявку в системе трекинга (lead_id для кнопки "Беру") ───
     lead_id = None
+    conn0 = None
     try:
         conn0 = psycopg2.connect(os.environ['DATABASE_URL'])
         cur0 = conn0.cursor()
-        # SQL injection защита: используем параметры через replace
-        n_e = name.replace("'", "''")
-        p_e = phone.replace("'", "''")
-        c_e = (category or '').replace("'", "''")
         full_desc = desc + (f'. Доставка: {delivery_info}' if delivery_info else '')
-        d_e = full_desc.replace("'", "''")
         src = 'lead'
         if category == 'Золото': src = 'gold'
         elif 'Apple' in (category or ''): src = 'apple'
@@ -480,25 +480,26 @@ def handler(event: dict, context) -> dict:
                 ch_json = json.dumps(contact_channels, ensure_ascii=False) if not isinstance(contact_channels, str) else contact_channels
             except Exception:
                 ch_json = None
-        ch_e = ch_json.replace("'", "''") if ch_json else None
-        dev_e = device.replace("'", "''") if device else None
-        ch_sql = f"'{ch_e}'" if ch_e is not None else 'NULL'
-        dev_sql = f"'{dev_e}'" if dev_e is not None else 'NULL'
         cur0.execute(
             f"INSERT INTO {SCHEMA}.leads_tracking "
-            f"(source, client_name, client_phone, category, description, contact_channels, device) "
-            f"VALUES ('{src}', '{n_e}', '{p_e}', '{c_e}', '{d_e}', {ch_sql}, {dev_sql}) RETURNING id"
+            "(source, client_name, client_phone, category, description, contact_channels, device) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+            (src, name, phone, category or '', full_desc, ch_json, device or None)
         )
         lead_id = cur0.fetchone()[0]
         cur0.execute(
-            f"INSERT INTO {SCHEMA}.leads_tracking_log (lead_id, action, note) VALUES ({lead_id}, 'created', '{src}')"
+            f"INSERT INTO {SCHEMA}.leads_tracking_log (lead_id, action, note) VALUES (%s, 'created', %s)",
+            (lead_id, src)
         )
-        conn0.commit(); cur0.close(); conn0.close()
-        # Push сотрудникам о новой заявке
-        _push_body = " · ".join(p for p in [str(category)[:40] if category else None,
-                                            str(desc)[:60] if desc else None,
-                                            str(name)[:30] if name else None,
-                                            str(phone)[:20] if phone else None] if p)
+        conn0.commit()
+    except Exception:
+        return {'statusCode': 503, 'headers': HEADERS,
+                'body': json.dumps({'error': 'Не удалось сохранить заявку. Повторите позже.'})}
+    finally:
+        if conn0 is not None:
+            conn0.close()
+    try:
+        _push_body = "Откройте карточку заявки для связи с клиентом"
         _send_push_event(
             title=f"Новая заявка #{lead_id}",
             body=_push_body or "Заявка с сайта",
@@ -506,7 +507,7 @@ def handler(event: dict, context) -> dict:
             tag=f"lead-{lead_id}",
         )
     except Exception:
-        lead_id = None
+        print("[send-lead] push failed")
 
     photos_b64 = body.get('photos') or ([photo_b64] if photo_b64 else [])
     photo_ids = body.get('photo_ids') or []  # уже загруженные фото (action=upload_photo_temp)
@@ -538,7 +539,7 @@ def handler(event: dict, context) -> dict:
             conn_p.commit(); cur_p.close(); conn_p.close()
             print(f'[S3] attached {len(cdn_photo_urls)} pre-uploaded photos')
         except Exception as up_err:
-            print(f'[S3][attach] error: {up_err}')
+            print('[S3][attach] notification or storage error')
     # 1b. Старый способ — base64 в теле запроса (fallback, режется keepalive на больших фото)
     if lead_id and photos_b64:
         try:
@@ -546,7 +547,7 @@ def handler(event: dict, context) -> dict:
             cdn_photo_urls.extend([p['cdn_url'] for p in saved if p.get('cdn_url')])
             print(f'[S3] uploaded {len(saved)} photos (base64)')
         except Exception as up_err:
-            print(f'[S3] error: {up_err}')
+            print('[S3] notification or storage error')
 
     # ── 1.5. MAX сотрудникам — ПЕРВЫМ, до Telegram (самое важное!) ──
     if lead_id:
@@ -571,9 +572,9 @@ def handler(event: dict, context) -> dict:
                 json=staff_payload,
                 timeout=8,
             )
-            print(f'[MAX-STAFF] status={r_max.status_code} body={r_max.text[:300]}')
+            print('[MAX-STAFF] notification or storage error')
         except Exception as e:
-            print(f'[MAX-STAFF] error: {e}')
+            print('[MAX-STAFF] notification or storage error')
 
     # ── 2. Telegram — текст + фото через CDN (не base64, быстро!) ──
     msg_ids = {}
@@ -592,7 +593,7 @@ def handler(event: dict, context) -> dict:
                     msg_ids[str(cid)] = mid
         print(f'[TG] sent to {len(msg_ids)} chats')
     except Exception as tg_err:
-        print(f'[TG] error: {tg_err}')
+        print('[TG] notification or storage error')
 
     # ── 3. Сохраняем message_ids ──
     if lead_id and msg_ids:
@@ -629,7 +630,7 @@ def handler(event: dict, context) -> dict:
                 timeout=6,
             )
         except Exception as e:
-            print(f'[MAX-CLIENT] error: {e}')
+            print('[MAX-CLIENT] notification or storage error')
 
     # ── 7. Email дубль ──
     try:
@@ -667,7 +668,7 @@ def handler(event: dict, context) -> dict:
         _send_lead_email(f'Новая заявка {lead_num} — Скупка24', email_html)
         print('[EMAIL] sent')
     except Exception as e:
-        print(f'[EMAIL] error: {e}')
+        print('[EMAIL] notification or storage error')
 
     # Если заявка на золото — сохраняем в gold_orders
     if category == 'Золото':

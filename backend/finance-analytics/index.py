@@ -23,7 +23,7 @@ def get_employee(token: str):
     cur = conn.cursor()
     cur.execute(
         f"SELECT id, full_name, role FROM {SCHEMA}.employees "
-        f"WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true",
+        f"WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending=false",
         (token,),
     )
     row = cur.fetchone()

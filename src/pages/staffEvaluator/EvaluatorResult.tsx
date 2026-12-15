@@ -94,10 +94,10 @@ export default function EvaluatorResult({ result, brand, model, category, condit
           </div>
         </div>
 
-        {/* Рынок Авито */}
+        {/* Проверенные продажи */}
         <div className="rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
           <div className="font-roboto text-[10px] uppercase tracking-widest mb-2.5" style={{ color: "rgba(255,255,255,0.3)" }}>
-            Рынок Авито · {result.sell_time}
+            Проверенные продажи · {result.sell_time}
           </div>
           <div className="grid grid-cols-3 gap-2 text-center">
             {[
