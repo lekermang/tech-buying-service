@@ -15,7 +15,7 @@ import {
 } from "./LeadsAlertWatcher/types";
 
 export default function LeadsAlertWatcher({
-  token, empName, panelOpen, onPanelClose, onPanelOpen, onStatsChange,
+  token, empName, panelOpen, onPanelClose, onStatsChange,
 }: {
   token: string;
   empName: string;
@@ -29,7 +29,6 @@ export default function LeadsAlertWatcher({
   const [toasts, setToasts] = React.useState<Toast[]>([]);
   const [internalPanelOpen, setInternalPanelOpen] = React.useState(false);
   const isOpen = panelOpen !== undefined ? panelOpen : internalPanelOpen;
-  const openPanel  = () => { if (onPanelOpen) onPanelOpen(); else setInternalPanelOpen(true); };
   const closePanel = () => { if (onPanelClose) onPanelClose(); else setInternalPanelOpen(false); };
   const [historyLead, setHistoryLead] = React.useState<Lead | null>(null);
   const seenRef = React.useRef<Set<number>>(getSeenIds());

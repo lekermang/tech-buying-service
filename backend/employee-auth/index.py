@@ -1,9 +1,9 @@
+from contextlib import closing
 import json
 import os
 import secrets
 import hashlib
-import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import psycopg2
 
@@ -15,41 +15,52 @@ HEADERS = {
 }
 SCHEMA = 't_p31606708_tech_buying_service'
 
-# Кэш токенов в памяти — экономит ~80% вызовов к БД при частых проверках
-# { token -> (employee_dict, expires_at_monotonic) }
-_TOKEN_CACHE: dict = {}
-_TOKEN_CACHE_TTL = 60  # секунд
+
 
 
 def get_conn():
     return psycopg2.connect(os.environ['DATABASE_URL'])
 
 
-def hash_pw(pw: str) -> str:
-    return hashlib.sha256(pw.encode()).hexdigest()
+def digest(value, kind, salt):
+    raw = hashlib.pbkdf2_hmac("sha256", (kind + ":" + value).encode(), salt.encode(), 600000)
+    return "pbkdf2$" + salt + "$" + raw.hex()
 
 
-def hash_pin(pin: str) -> str:
-    return hashlib.sha256(('pin:' + pin).encode()).hexdigest()
+def hash_pw(pw):
+    return digest(pw, "password", secrets.token_hex(16))
 
 
-OWNER_REQUIRED_PIN = '231189'
+def hash_pin(pin):
+    return digest(pin, "pin", secrets.token_hex(16))
+
+
+def matches(value, stored, kind):
+    if not stored or not value or not stored.isascii():
+        return False
+    if stored.startswith("pbkdf2$"):
+        candidate = digest(value, kind, stored.split("$")[1])
+    else:
+        prefix = "pin:" if kind == "pin" else ""
+        candidate = hashlib.sha256((prefix + value).encode()).hexdigest()
+    return secrets.compare_digest(candidate, stored)
+
+
+def ticket_digest(ticket):
+    return hashlib.sha256(("ticket:" + ticket).encode()).hexdigest()
+
 
 
 def get_employee_by_token(token: str):
     if not token:
         return None
-    now = time.monotonic()
-    cached = _TOKEN_CACHE.get(token)
-    if cached and cached[1] > now:
-        return cached[0]
+
     conn = get_conn(); cur = conn.cursor()
-    cur.execute(f"SELECT id, full_name, login, role, avatar_url, email, phone FROM {SCHEMA}.employees WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true", (token,))
+    cur.execute(f"SELECT id, full_name, login, role, avatar_url, email, phone FROM {SCHEMA}.employees WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending=false", (token,))
     row = cur.fetchone(); cur.close(); conn.close()
     emp = {'id': row[0], 'full_name': row[1], 'login': row[2], 'role': row[3],
            'avatar_url': row[4], 'email': row[5], 'phone': row[6]} if row else None
-    if emp:
-        _TOKEN_CACHE[token] = (emp, now + _TOKEN_CACHE_TTL)
+
     return emp
 
 
@@ -137,7 +148,7 @@ def handler(event: dict, context) -> dict:
         if not login_val or not new_pw:
             return _err(400, 'Логин и пароль обязательны')
         conn = get_conn(); cur = conn.cursor()
-        cur.execute(f"UPDATE {SCHEMA}.employees SET password_hash=%s WHERE login=%s RETURNING id",
+        cur.execute(f"UPDATE {SCHEMA}.employees SET password_hash=%s, auth_token=NULL, token_expires_at=NULL WHERE login=%s RETURNING id",
                     (hash_pw(new_pw), login_val))
         updated = cur.fetchone()
         conn.commit(); cur.close(); conn.close()
@@ -152,30 +163,29 @@ def handler(event: dict, context) -> dict:
         if not login_val or not password:
             return _err(400, 'Логин и пароль обязательны')
         conn = get_conn(); cur = conn.cursor()
-        pw_hash = hash_pw(password)
-        cur.execute(f"SELECT id, full_name, role, password_hash, pin_hash, pin_locked_until FROM {SCHEMA}.employees WHERE login=%s AND is_active=true", (login_val,))
+
+        cur.execute(f"SELECT id, full_name, role, password_hash, pin_hash, pin_locked_until FROM {SCHEMA}.employees WHERE login=%s AND is_active=true FOR UPDATE", (login_val,))
         row = cur.fetchone()
         if not row:
             cur.close(); conn.close(); return _err(401, 'Неверный логин или пароль')
         emp_id, full_name, role, stored_hash, pin_hash, pin_locked_until = row
-        # CHANGE_ME — пароль ещё не установлен, фиксируем введённый
-        if stored_hash == 'CHANGE_ME':
-            cur.execute(f"UPDATE {SCHEMA}.employees SET password_hash=%s WHERE id=%s", (pw_hash, emp_id))
-            stored_hash = pw_hash
-        if stored_hash != pw_hash:
+        if not matches(password, stored_hash, "password"):
             cur.close(); conn.close(); return _err(401, 'Неверный логин или пароль')
+        if not stored_hash.startswith("pbkdf2$"):
+            cur.execute(f"UPDATE {SCHEMA}.employees SET password_hash=%s WHERE id=%s",
+                        (hash_pw(password), emp_id))
 
         # Блокировка PIN ещё активна?
-        if pin_locked_until and pin_locked_until > datetime.utcnow():
+        if pin_locked_until and pin_locked_until > datetime.now(pin_locked_until.tzinfo):
             cur.close(); conn.close()
             return _err(423, 'PIN временно заблокирован из-за ошибок. Попробуйте позже.')
 
         # Выдаём короткоживущий pin_ticket (5 минут) для шага 2
         ticket = secrets.token_hex(24)
-        ticket_exp = datetime.utcnow() + timedelta(minutes=5)
+        ticket_exp = datetime.now(timezone.utc) + timedelta(minutes=5)
         cur.execute(
             f"UPDATE {SCHEMA}.employees SET auth_token=%s, token_expires_at=%s, pin_pending=true WHERE id=%s",
-            (ticket, ticket_exp, emp_id),
+            (ticket_digest(ticket), ticket_exp, emp_id),
         )
         conn.commit(); cur.close(); conn.close()
         # Если PIN не задан — сотруднику предложим создать его (владельцу — обязан быть 231189)
@@ -200,75 +210,50 @@ def handler(event: dict, context) -> dict:
         cur.execute(
             f"SELECT id, full_name, role, pin_hash, pin_failed_count, pin_locked_until "
             f"FROM {SCHEMA}.employees "
-            f"WHERE auth_token=%s AND token_expires_at>NOW() AND pin_pending=true AND is_active=true",
-            (ticket,),
+            f"WHERE auth_token=%s AND token_expires_at>NOW() AND pin_pending=true AND is_active=true FOR UPDATE",
+            (ticket_digest(ticket),),
         )
         row = cur.fetchone()
         if not row:
             cur.close(); conn.close(); return _err(401, 'Сессия входа истекла, войдите заново')
         emp_id, full_name, role, pin_hash, pin_failed, pin_locked = row
 
-        if pin_locked and pin_locked > datetime.utcnow():
+        if pin_locked and pin_locked > datetime.now(pin_locked.tzinfo):
             cur.close(); conn.close()
             return _err(423, 'PIN временно заблокирован, попробуйте позже')
 
-        new_pin_hash = hash_pin(pin)
 
         # Создание PIN при первом входе
         if not pin_hash:
-            # Владельцу разрешён только конкретный PIN
-            if role == 'owner' and pin != OWNER_REQUIRED_PIN:
-                cur.close(); conn.close()
-                return _err(403, 'Неверный PIN владельца')
+
             cur.execute(
                 f"UPDATE {SCHEMA}.employees SET pin_hash=%s, pin_failed_count=0, pin_locked_until=NULL WHERE id=%s",
-                (new_pin_hash, emp_id),
+                (hash_pin(pin), emp_id),
             )
         else:
-            # Проверка существующего PIN
-            if role == 'owner':
-                # Владелец всегда обязан вводить фиксированный PIN
-                if pin != OWNER_REQUIRED_PIN:
-                    failed = (pin_failed or 0) + 1
-                    locked_sql = ''
-                    locked_val = None
-                    if failed >= 5:
-                        locked_val = datetime.utcnow() + timedelta(minutes=15)
-                        locked_sql = ", pin_locked_until=%s"
-                    if locked_val is not None:
-                        cur.execute(
-                            f"UPDATE {SCHEMA}.employees SET pin_failed_count=%s{locked_sql} WHERE id=%s",
-                            (failed, locked_val, emp_id),
-                        )
-                    else:
-                        cur.execute(
-                            f"UPDATE {SCHEMA}.employees SET pin_failed_count=%s WHERE id=%s",
-                            (failed, emp_id),
-                        )
-                    conn.commit(); cur.close(); conn.close()
-                    return _err(401, 'Неверный PIN')
-            else:
-                if pin_hash != new_pin_hash:
-                    failed = (pin_failed or 0) + 1
-                    locked_val = None
-                    if failed >= 5:
-                        locked_val = datetime.utcnow() + timedelta(minutes=15)
-                    if locked_val is not None:
-                        cur.execute(
-                            f"UPDATE {SCHEMA}.employees SET pin_failed_count=%s, pin_locked_until=%s WHERE id=%s",
-                            (failed, locked_val, emp_id),
-                        )
-                    else:
-                        cur.execute(
-                            f"UPDATE {SCHEMA}.employees SET pin_failed_count=%s WHERE id=%s",
-                            (failed, emp_id),
-                        )
-                    conn.commit(); cur.close(); conn.close()
-                    return _err(401, 'Неверный PIN')
+            if not matches(pin, pin_hash, "pin"):
+                failed = (pin_failed or 0) + 1
+                locked_val = None
+                if failed >= 5:
+                    locked_val = datetime.now(timezone.utc) + timedelta(minutes=15)
+                if locked_val is not None:
+                    cur.execute(
+                        f"UPDATE {SCHEMA}.employees SET pin_failed_count=%s, pin_locked_until=%s WHERE id=%s",
+                        (failed, locked_val, emp_id),
+                    )
+                else:
+                    cur.execute(
+                        f"UPDATE {SCHEMA}.employees SET pin_failed_count=%s WHERE id=%s",
+                        (failed, emp_id),
+                    )
+                conn.commit(); cur.close(); conn.close()
+                return _err(401, 'Неверный PIN')
+            if not pin_hash.startswith("pbkdf2$"):
+                cur.execute(f"UPDATE {SCHEMA}.employees SET pin_hash=%s WHERE id=%s", (hash_pin(pin), emp_id))
 
         # Успех — выдаём финальный токен на 30 дней
         token = secrets.token_hex(32)
-        expires = datetime.utcnow() + timedelta(days=30)
+        expires = datetime.now(timezone.utc) + timedelta(days=30)
         cur.execute(
             f"UPDATE {SCHEMA}.employees "
             f"SET auth_token=%s, token_expires_at=%s, pin_pending=false, pin_failed_count=0, pin_locked_until=NULL "
@@ -346,9 +331,7 @@ def handler(event: dict, context) -> dict:
         new_pin = (body.get('new_pin') or '').strip()
         if not new_pin.isdigit() or not (4 <= len(new_pin) <= 8):
             return _err(400, 'Новый PIN должен быть 4–8 цифр')
-        # Владелец обязан иметь PIN 231189
-        if emp['role'] == 'owner' and new_pin != OWNER_REQUIRED_PIN:
-            return _err(400, 'PIN владельца зафиксирован системой')
+
         conn = get_conn(); cur = conn.cursor()
         cur.execute(f"SELECT pin_hash FROM {SCHEMA}.employees WHERE id=%s", (emp['id'],))
         row = cur.fetchone()
@@ -357,7 +340,7 @@ def handler(event: dict, context) -> dict:
         existing = row[0]
         # Если PIN уже задан — требуем текущий
         if existing:
-            if not cur_pin or hash_pin(cur_pin) != existing:
+            if not cur_pin or not matches(cur_pin, existing, "pin"):
                 cur.close(); conn.close(); return _err(401, 'Текущий PIN неверен')
         cur.execute(
             f"UPDATE {SCHEMA}.employees SET pin_hash=%s, pin_failed_count=0, pin_locked_until=NULL WHERE id=%s",
@@ -472,6 +455,8 @@ def handler(event: dict, context) -> dict:
             fields.append("phone=%s"); values.append((body.get('phone') or '').strip() or None)
         if 'note' in body:
             fields.append("note=%s"); values.append((body.get('note') or '').strip() or None)
+        if body.get('password') or body.get('reset_pin') or 'is_active' in body or 'role' in body:
+            fields.extend(["auth_token=NULL", "token_expires_at=NULL"])
         if fields:
             values.append(int(target_id))
             cur.execute(f"UPDATE {SCHEMA}.employees SET {', '.join(fields)} WHERE id=%s", values)
@@ -530,27 +515,34 @@ def handler(event: dict, context) -> dict:
         return _ok({'sessions': sessions})
 
     # POST /check_pin — проверка PIN по текущему токену (для закрытых разделов, напр. зарплата)
-    if method == 'POST' and body.get('action') == 'check_pin':
+    if method == 'POST' and body.get('action') in ('check_pin', 'pin_status'):
         if not emp_token:
             return _err(401, 'Требуется токен')
-        pin = (body.get('pin') or '').strip()
-        if not pin.isdigit() or not (4 <= len(pin) <= 8):
-            return _err(400, 'PIN должен быть 4–8 цифр')
-        conn = get_conn(); cur = conn.cursor()
-        cur.execute(
-            f"SELECT id, pin_hash FROM {SCHEMA}.employees "
-            f"WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true",
-            (emp_token,)
-        )
-        row = cur.fetchone()
-        cur.close(); conn.close()
-        if not row:
-            return _err(401, 'Токен недействителен')
-        _, stored_pin_hash = row
-        if not stored_pin_hash:
-            return _err(400, 'PIN не установлен')
-        if hash_pin(pin) != stored_pin_hash:
-            return _err(401, 'Неверный PIN')
+        with closing(get_conn()) as conn, conn, conn.cursor() as cur:
+            cur.execute(
+                f"SELECT id, pin_hash, pin_locked_until>NOW() FROM {SCHEMA}.employees "
+                "WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending=false FOR UPDATE",
+                (emp_token,)
+            )
+            row = cur.fetchone()
+            if not row:
+                return _err(401, 'Токен недействителен')
+            emp_id, stored, locked = row
+            if body['action'] == 'pin_status':
+                return _ok({'pin_set': bool(stored)})
+            if locked:
+                return _err(423, 'PIN временно заблокирован')
+            if not stored:
+                return _err(400, 'PIN не установлен')
+            pin = body.get('pin')
+            if not isinstance(pin, str) or not pin.isdigit() or not 4 <= len(pin) <= 8:
+                return _err(400, 'PIN должен быть 4–8 цифр')
+            if not matches(pin, stored, 'pin'):
+                cur.execute(f"""UPDATE {SCHEMA}.employees SET pin_failed_count=pin_failed_count+1,
+                    pin_locked_until=CASE WHEN pin_failed_count>=4 THEN NOW()+INTERVAL '15 minutes' END
+                    WHERE id=%s""", (emp_id,))
+                return _err(401, 'Неверный PIN')
+            cur.execute(f"UPDATE {SCHEMA}.employees SET pin_failed_count=0, pin_locked_until=NULL WHERE id=%s", (emp_id,))
         return _ok({'ok': True})
 
     return _err(404, 'Не найдено')

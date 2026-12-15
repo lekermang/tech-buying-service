@@ -63,7 +63,7 @@ function PinInputs({
 }
 
 // PIN-экран для сотрудника перед просмотром зарплаты
-function SalaryPinGate({ token, employeeName, onUnlock }: { token: string; employeeName: string; onUnlock: () => void }) {
+function SalaryPinGate({ token, onUnlock }: { token: string; employeeName: string; onUnlock: () => void }) {
   // Режим: "enter" — ввод PIN, "reset_old" — ввод старого PIN для смены, "reset_new" — ввод нового PIN, "reset_confirm" — подтверждение нового
   const [mode, setMode] = useState<"enter" | "reset_old" | "reset_new" | "reset_confirm">("enter");
   const [digits, setDigits] = useState(["", "", "", ""]);
@@ -92,10 +92,10 @@ function SalaryPinGate({ token, employeeName, onUnlock }: { token: string; emplo
     fetch(EMPLOYEE_AUTH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Employee-Token": token },
-      body: JSON.stringify({ action: "check_pin", pin: "0000" }),
+      body: JSON.stringify({ action: "pin_status" }),
     }).then(r => r.json()).then(d => {
       // Если ответ "PIN не установлен" — предлагаем сразу установить
-      if (d.error === "PIN не установлен") {
+      if (d.pin_set === false) {
         setHasPinSet(false);
         setMode("reset_new");
       } else {

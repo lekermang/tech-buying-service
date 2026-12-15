@@ -33,14 +33,13 @@ type Props = {
 };
 
 export default function RepairOrderCard({
-  o, editing, completing, noteInput, saving,
+  o, editing, completing, saving,
   completeForm, completeSaving,
   isOwner = false,
-  onEditStart, onEditCancel, onNoteChange, onUpdateStatus,
+  onEditStart, onEditCancel, onUpdateStatus,
   onCompleteStart, onCompleteCancel, onCompleteFormChange,
   onCompleteRepair, onIssueRepair, onSaveEdit, onDelete,
 }: Props) {
-  const DELETE_PASSWORD = "231189";
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletePass, setDeletePass] = useState("");
   const [deleteError, setDeleteError] = useState(false);
@@ -304,21 +303,21 @@ export default function RepairOrderCard({
               <div className="flex items-center gap-1">
                 <input
                   autoFocus
-                  type="password"
+                  inputMode="numeric"
                   value={deletePass}
                   onChange={e => { setDeletePass(e.target.value); setDeleteError(false); }}
                   onKeyDown={e => {
                     if (e.key === "Enter") {
-                      if (deletePass === DELETE_PASSWORD) { onDelete(o.id); setConfirmDelete(false); }
+                      if (deletePass.trim() === String(o.id)) { onDelete(o.id); setConfirmDelete(false); }
                       else setDeleteError(true);
                     }
                     if (e.key === "Escape") { setConfirmDelete(false); setDeletePass(""); }
                   }}
-                  placeholder="Пароль"
+                  placeholder={`Введите ID ${o.id}`}
                   className={`font-roboto text-[10px] w-20 px-2 py-1 bg-[#111] border ${deleteError ? "border-red-500" : "border-red-500/40"} text-white outline-none`}
                 />
                 <button onClick={() => {
-                  if (deletePass === DELETE_PASSWORD) { onDelete(o.id); setConfirmDelete(false); }
+                  if (deletePass.trim() === String(o.id)) { onDelete(o.id); setConfirmDelete(false); }
                   else setDeleteError(true);
                 }} className="font-roboto text-[10px] px-2 py-1 border border-red-500/50 text-red-400 hover:bg-red-500/10 transition-colors">
                   <Icon name="Check" size={11} />

@@ -29,7 +29,7 @@ export function PinScreen({
   useEffect(() => { const t = setTimeout(() => setMounted(true), 80); return () => clearTimeout(t); }, []);
 
   const isOwnerPin = pinStage.role === "owner";
-  const needConfirm = !pinStage.pin_set && !isOwnerPin;
+  const needConfirm = !pinStage.pin_set;
   const accentColor = isOwnerPin ? "#FFD700" : "#60a5fa";
 
   const title = pinStage.pin_set ? "ВВОД PIN" : isOwnerPin ? "PIN ВЛАДЕЛЬЦА" : "СОЗДАТЬ PIN";

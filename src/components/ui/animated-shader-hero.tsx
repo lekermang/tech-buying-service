@@ -58,7 +58,7 @@ interface ShaderHeroProps {
   className?: string;
 }
 
-const useShaderBackground = (height: number | string) => {
+const useShaderBackground = (_height: number | string) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animFrameRef = useRef<number>();
   const glRef = useRef<WebGL2RenderingContext | null>(null);

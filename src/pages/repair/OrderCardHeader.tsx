@@ -1,7 +1,6 @@
 import Icon from "@/components/ui/icon";
-import { Order, STATUSES } from "./types";
+import { Order } from "./types";
 
-const _si = (key: string) => STATUSES.find(s => s.key === key) || STATUSES[0];
 
 type UrgencyLevel = 0 | 1 | 2 | 3 | 4 | 5;
 function getUrgency(iso: string | null | undefined): UrgencyLevel {

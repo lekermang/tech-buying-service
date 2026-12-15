@@ -1444,79 +1444,14 @@ def action_ai_check(body):
 
 # ============ PUBLIC: AI PRICE (оценка рынка) ============
 def action_ai_price(body):
-    """ИИ-оценка рыночной цены и времени продажи на основе фото и описания.
-    Использует GPT-4o-mini с данными о российском рынке Б/У техники.
-    Возвращает: { fair_price, fast_price, top_price, days_to_sell, summary }.
-    """
-    title = (body.get('productTitle') or '').strip()
-    description = (body.get('productDescription') or '').strip()
-    brand = (body.get('productBrand') or '').strip()
-    model = (body.get('productModel') or '').strip()
-    condition = (body.get('productCondition') or '').strip()
-    photo_urls = body.get('photoUrls') or []
-
-    if not title and not model:
-        return _err(400, 'productTitle или productModel обязательны')
-
-    api_key = os.environ.get('POLZA_AI_API_KEY', '')
-    if not api_key:
-        return _err(503, 'AI недоступен')
-
-    prompt = (
-        "Ты — эксперт по российскому рынку Б/У техники (Калуга, Москва, регионы). "
-        "Оцени реальную рыночную цену устройства для быстрой продажи. Учти: бренд, модель, "
-        "состояние, типичный износ для Б/У, средние цены на Авито/Юла.\n\n"
-        f"Название: {title}\n"
-        f"Бренд: {brand or '—'}\n"
-        f"Модель: {model or '—'}\n"
-        f"Состояние: {condition or '—'}\n"
-        f"Описание: {description or '—'}\n\n"
-        "Ответь СТРОГО в JSON:\n"
-        '{"fast_price": число — цена для продажи за 1-3 дня (-15% от рынка),\n'
-        ' "fair_price": число — справедливая рыночная цена (продажа за 7-14 дней),\n'
-        ' "top_price": число — максимальная цена (продажа от 2-4 недель),\n'
-        ' "days_to_sell": число — типичное время продажи по справедливой цене,\n'
-        ' "summary": "1-2 предложения с обоснованием"}'
-    )
-
-    try:
-        import urllib.request as _urlreq
-        content: list = [{"type": "text", "text": prompt}]
-        for u in photo_urls[:3]:
-            if isinstance(u, str) and u.startswith('http'):
-                content.append({"type": "image_url", "image_url": {"url": u}})
-
-        req_body = {
-            "model": "gpt-4o-mini",
-            "messages": [{"role": "user", "content": content}],
-            "max_tokens": 400,
-            "temperature": 0.3,
-            "response_format": {"type": "json_object"},
-        }
-        req = _urlreq.Request(
-            'https://api.polza.ai/v1/chat/completions',
-            data=json.dumps(req_body).encode('utf-8'),
-            headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
-            method='POST',
-        )
-        with _urlreq.urlopen(req, timeout=30) as resp:
-            ai_resp = json.loads(resp.read().decode('utf-8'))
-        parsed = json.loads(ai_resp['choices'][0]['message']['content'])
-        return _ok({
-            'fast_price': int(parsed.get('fast_price') or 0),
-            'fair_price': int(parsed.get('fair_price') or 0),
-            'top_price': int(parsed.get('top_price') or 0),
-            'days_to_sell': int(parsed.get('days_to_sell') or 14),
-            'summary': parsed.get('summary') or '',
-        })
-    except Exception as e:
-        return _err(502, f'ИИ ошибка: {e}')
+    # Нет проверенного источника сделок для публичной формы.
+    return _err(422, "Нет подтверждённых цен. Укажите свою цену или обратитесь к менеджеру за ручной оценкой.")
 
 
 # ============ PUBLIC: AI FILL ============
 def action_ai_fill(body):
     """ИИ распознаёт фото товара и предлагает название, бренд, модель, состояние, категорию, цену.
-    Возвращает: { title, brand, model, category, condition, description, price_hint }.
+    Возвращает: { title, brand, model, category, condition, description }.
     """
     photo_urls = body.get('photoUrls') or []
     if not photo_urls or not isinstance(photo_urls, list):
@@ -1534,8 +1469,8 @@ def action_ai_fill(body):
         "- category: одна из: Смартфон, Ноутбук, Планшет, Часы, Игровая консоль, Аудиотехника, Фотоаппарат, Другое\n"
         "- condition: одно из: Новое (в упаковке), Отличное, Хорошее, Удовлетворительное\n"
         "- description: краткое описание (состояние, видимые особенности, комплектация — что видно на фото). 2-3 предложения.\n"
-        "- price_hint: примерная рыночная цена за Б/У в рублях (число, для ориентира)\n\n"
-        "Ответь СТРОГО в JSON: { title, brand, model, category, condition, description, price_hint }.\n"
+        "Не указывай цены.\n"
+        "Ответь СТРОГО в JSON: { title, brand, model, category, condition, description }.\n"
         "Если не уверен — оставь поле пустой строкой или null."
     )
 
@@ -1573,7 +1508,7 @@ def action_ai_fill(body):
             'category': parsed.get('category') or '',
             'condition': parsed.get('condition') or '',
             'description': parsed.get('description') or '',
-            'price_hint': parsed.get('price_hint') or 0,
+            'price_hint': 0,
         })
     except Exception as e:
         return _err(502, f'ИИ ошибка: {e}')

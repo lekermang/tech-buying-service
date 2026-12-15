@@ -443,8 +443,8 @@ def zvonok_call_ready(conn, order_id: int, client_phone: str, client_name: str, 
 
 
 SCHEMA = 't_p31606708_tech_buying_service'
-ADMIN_TOKEN = os.environ.get('ADMIN_TOKEN', 'Mark2015N')
-ADMIN_TOKEN_ALT = 'Mark2015N'
+ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
+ADMIN_TOKEN_ALT = os.environ.get("ADMIN_TOKEN_ALT", "")
 
 VALID_STATUSES = ['new', 'accepted', 'pending_approval', 'in_progress', 'waiting_parts', 'ready', 'done', 'warranty', 'cancelled']
 ALLOW_HEADERS = 'Content-Type, X-Admin-Token, X-Employee-Token'
@@ -460,7 +460,7 @@ def auth(event: dict) -> bool:
         conn = psycopg2.connect(os.environ['DATABASE_URL'])
         cur = conn.cursor()
         cur.execute(
-            f"SELECT id FROM {SCHEMA}.employees WHERE auth_token='{emp_token}' AND token_expires_at>NOW() AND is_active=true"
+            f"SELECT id FROM {SCHEMA}.employees WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending=false", (emp_token,)
         )
         row = cur.fetchone()
         cur.close(); conn.close()
@@ -478,7 +478,7 @@ def is_owner(event: dict) -> bool:
         conn = psycopg2.connect(os.environ['DATABASE_URL'])
         cur = conn.cursor()
         cur.execute(
-            f"SELECT role FROM {SCHEMA}.employees WHERE auth_token='{emp_token}' AND token_expires_at>NOW() AND is_active=true"
+            f"SELECT role FROM {SCHEMA}.employees WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending=false", (emp_token,)
         )
         row = cur.fetchone()
         cur.close(); conn.close()
@@ -497,7 +497,7 @@ def current_employee(event: dict):
         cur = conn.cursor()
         cur.execute(
             f"SELECT login, role, full_name FROM {SCHEMA}.employees "
-            f"WHERE auth_token='{emp_token}' AND token_expires_at>NOW() AND is_active=true"
+            f"WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending=false", (emp_token,)
         )
         row = cur.fetchone()
         cur.close(); conn.close()
@@ -1580,6 +1580,9 @@ def handler(event: dict, context) -> dict:
 
         # Удалить заявку
         if action == 'delete':
+            if not is_owner(event):
+                cur.close(); conn.close()
+                return {'statusCode': 403, 'headers': HEADERS, 'body': json.dumps({'error': 'Недостаточно прав'})}
             order_id = int(body.get('id', 0))
             cur.execute(f"DELETE FROM {SCHEMA}.repair_orders WHERE id = {order_id}")
             conn.commit(); cur.close(); conn.close()

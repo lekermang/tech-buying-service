@@ -59,7 +59,6 @@ export function installErrorReporter() {
   window.addEventListener("error", (e) => {
     const t = e.target as HTMLElement | null;
     if (t && t !== (window as unknown as HTMLElement) && (t as HTMLImageElement).src) {
-      const src = (t as HTMLImageElement).src;
       return;
     }
     reportError("js", e.message || "Ошибка", e.error?.stack, location.href);

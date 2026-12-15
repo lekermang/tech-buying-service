@@ -8,7 +8,7 @@ type Props = { onOpenModal?: () => void };
 
 type Step = "bar" | "form" | "success";
 
-export default function DesktopStickyBar({ onOpenModal }: Props) {
+export default function DesktopStickyBar(_props: Props) {
   const [visible, setVisible] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [step, setStep] = useState<Step>("bar");

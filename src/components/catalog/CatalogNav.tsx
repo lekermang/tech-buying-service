@@ -32,10 +32,10 @@ interface CatalogNavProps {
 }
 
 export default function CatalogNav({
-  search, filterAvail, filterPanelOpen, activeFiltersCount, activeCategory,
+  search, filterAvail, filterPanelOpen, activeFiltersCount,
   activeBrand, activeStorage, activeColor, activeSimType = "",
   brandsInCategory, storagesInCategory, colorsInCategory, simTypesInCategory = [],
-  onSearch, onAvail, onFilterPanelToggle, onSidebarOpen,
+  onSearch, onAvail, onFilterPanelToggle,
   onBrandChange, onStorageChange, onColorChange, onSimTypeChange, onResetFilters,
   cartCount = 0, onCartOpen,
   modelFilters, modelFilter = "Все", onModelFilter,
