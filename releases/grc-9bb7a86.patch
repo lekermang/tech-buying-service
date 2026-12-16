@@ -1,0 +1,1184 @@
+diff --git a/src/games/GamesShell.tsx b/src/games/GamesShell.tsx
+index e38c5ee..fece57b 100644
+--- a/src/games/GamesShell.tsx
++++ b/src/games/GamesShell.tsx
+@@ -1,3 +1,4 @@
++// GRAND ROYAL CLUB · grc-20261216.1 · gameplay baseline 0d89c90
+ import { useEffect, useState, type ReactNode } from "react";
+ import { useNavigate, useRouterState } from "@tanstack/react-router";
+ import { ClubProvider, useClub } from "./ClubContext";
+@@ -16,18 +17,52 @@ function Splash({ done }: { done: boolean }) {
+   }, [done]);
+   if (hide) return null;
+   return (
+-    <div className="fixed inset-0 z-[400] flex flex-col items-center justify-center bg-black transition-opacity duration-500" style={{ opacity: done ? 0 : 1 }}>
+-      <div className="absolute inset-0" style={{ background: "radial-gradient(circle at 50% 42%, rgba(255,200,60,0.22), transparent 55%)" }} />
++    <div
++      className="fixed inset-0 z-[400] flex flex-col items-center justify-center bg-black transition-opacity duration-500"
++      style={{ opacity: done ? 0 : 1 }}
++    >
++      <div
++        className="absolute inset-0"
++        style={{
++          background:
++            "radial-gradient(circle at 50% 42%, rgba(255,200,60,0.22), transparent 55%)",
++        }}
++      />
+       <div className="relative flex gap-1 mb-4 h-16">
+         {["♠", "♥", "♦", "♣"].map((s, i) => (
+-          <div key={s} className="g-deal w-11 h-16 rounded-md flex items-center justify-center text-2xl font-bold"
+-            style={{ animationDelay: `${i * 0.12}s`, background: "linear-gradient(160deg,#fffdf6,#efe6cf)", color: i % 3 === 0 ? "#111" : "#c0182b", transform: `rotate(${(i - 1.5) * 9}deg)`, boxShadow: "0 8px 20px rgba(0,0,0,.6)" }}>{s}</div>
++          <div
++            key={s}
++            className="g-deal w-11 h-16 rounded-md flex items-center justify-center text-2xl font-bold"
++            style={{
++              animationDelay: `${i * 0.12}s`,
++              background: "linear-gradient(160deg,#fffdf6,#efe6cf)",
++              color: i % 3 === 0 ? "#111" : "#c0182b",
++              transform: `rotate(${(i - 1.5) * 9}deg)`,
++              boxShadow: "0 8px 20px rgba(0,0,0,.6)",
++            }}
++          >
++            {s}
++          </div>
+         ))}
+       </div>
+-      <img src="/games/logo.webp" alt="СКУПКА24 GAMES" className="relative w-44 h-44 object-contain g-pop" style={{ filter: "drop-shadow(0 0 30px rgba(255,200,60,0.35))" }} />
+-      <p className="relative font-oswald tracking-[0.4em] text-[11px] text-[#e9c25a] mt-1">GRAND ROYAL CLUB</p>
++      <img
++        src="/games/logo.webp"
++        alt="СКУПКА24 GAMES"
++        className="relative w-44 h-44 object-contain g-pop"
++        style={{ filter: "drop-shadow(0 0 30px rgba(255,200,60,0.35))" }}
++      />
++      <p className="relative font-oswald tracking-[0.4em] text-[11px] text-[#e9c25a] mt-1">
++        GRAND ROYAL CLUB
++      </p>
+       <div className="relative w-40 h-1 rounded-full bg-white/10 mt-6 overflow-hidden">
+-        <div className="h-full rounded-full" style={{ width: done ? "100%" : "70%", background: GOLD_GRAD, transition: "width 1.6s ease" }} />
++        <div
++          className="h-full rounded-full"
++          style={{
++            width: done ? "100%" : "70%",
++            background: GOLD_GRAD,
++            transition: "width 1.6s ease",
++          }}
++        />
+       </div>
+     </div>
+   );
+@@ -36,47 +71,79 @@ function Splash({ done }: { done: boolean }) {
+ function Inner({ children }: { children: ReactNode }) {
+   const { ready, error, me, startParam, lobby } = useClub();
+   const nav = useNavigate();
+-  const path = useRouterState({ select: s => s.location.pathname });
++  const path = useRouterState({ select: (s) => s.location.pathname });
+   const [handled, setHandled] = useState(false);
+ 
+   useEffect(() => {
+     if (!ready || handled) return;
+     setHandled(true);
+-    const sp = startParam || new URLSearchParams(window.location.search).get("startapp");
++    const sp =
++      startParam || new URLSearchParams(window.location.search).get("startapp");
+     const m = sp && /^t_([A-Z0-9]{6})$/.exec(sp);
+     if (m) {
+       nav({ to: "/games/join/$code", params: { code: m[1] } });
+       return;
+     }
+     if (lobby?.current_table && (path === "/games" || path === "/games/")) {
+-      nav({ to: "/games/table/$id", params: { id: String(lobby.current_table.id) } });
++      nav({
++        to: "/games/table/$id",
++        params: { id: String(lobby.current_table.id) },
++      });
+     }
+   }, [ready, handled, startParam, lobby, nav, path]);
+ 
+-  const inTable = path.startsWith("/games/table/") || /^\/games\/solo\/[a-z]+/.test(path);
+-  useEffect(() => { setSoundTheme(me?.equipped?.background || me?.equipped?.table); }, [me?.equipped?.background, me?.equipped?.table]);
++  const inTable =
++    path.startsWith("/games/table/") || /^\/games\/solo\/[a-z]+/.test(path);
++  useEffect(() => {
++    setSoundTheme(me?.equipped?.background || me?.equipped?.table);
++  }, [me?.equipped?.background, me?.equipped?.table]);
+   useEffect(() => {
+     if (!ready || me?.settings?.music === false) return;
+-    const start = () => { music(true); window.removeEventListener("pointerdown", start); };
++    const start = () => {
++      music(true);
++      window.removeEventListener("pointerdown", start);
++    };
+     window.addEventListener("pointerdown", start);
+     const vis = () => music(!document.hidden);
+     document.addEventListener("visibilitychange", vis);
+-    return () => { window.removeEventListener("pointerdown", start); document.removeEventListener("visibilitychange", vis); music(false); };
++    return () => {
++      window.removeEventListener("pointerdown", start);
++      document.removeEventListener("visibilitychange", vis);
++      music(false);
++    };
+   }, [ready, me?.settings?.music]);
+   const bg = me?.equipped?.background?.replace("bg_", "") || "classic";
+   return (
+-    <div className={`min-h-[100dvh] text-white overflow-x-hidden ${animationsOn() ? "" : "g-noanim"}`} style={{ paddingLeft: "env(safe-area-inset-left, 0px)", paddingRight: "env(safe-area-inset-right, 0px)" }}>
++    <div
++      data-club-release="grc-20261216.1"
++      className={`min-h-[100dvh] text-white overflow-x-hidden ${animationsOn() ? "" : "g-noanim"}`}
++      style={{
++        paddingLeft: "env(safe-area-inset-left, 0px)",
++        paddingRight: "env(safe-area-inset-right, 0px)",
++      }}
++    >
+       <style>{GAMES_CSS}</style>
+       {!inTable && <ClubBackground theme={bg} />}
+       <Splash done={ready || !!error} />
+       {error ? (
+         <div className="min-h-[100dvh] flex flex-col items-center justify-center p-6 text-center gap-4">
+           <p className="font-roboto text-white/80">{error}</p>
+-          <button onClick={() => window.location.reload()} className="h-11 px-5 rounded-2xl font-oswald uppercase text-black" style={{ background: GOLD_GRAD }}>Повторить</button>
++          <button
++            onClick={() => window.location.reload()}
++            className="h-11 px-5 rounded-2xl font-oswald uppercase text-black"
++            style={{ background: GOLD_GRAD }}
++          >
++            Повторить
++          </button>
+         </div>
+       ) : ready ? (
+         <>
+-          <div key={path} className={`g-camera ${inTable ? "" : "pb-[calc(76px+env(safe-area-inset-bottom,0px))]"}`}>{children}</div>
++          <div
++            key={path}
++            className={`g-camera ${inTable ? "" : "pb-[calc(76px+env(safe-area-inset-bottom,0px))] lg:pl-52 lg:pb-8"}`}
++          >
++            {children}
++          </div>
+           {!inTable && <BottomNav />}
+         </>
+       ) : null}
+diff --git a/src/games/table/DurakBoard.tsx b/src/games/table/DurakBoard.tsx
+index f052df8..24e2a66 100644
+--- a/src/games/table/DurakBoard.tsx
++++ b/src/games/table/DurakBoard.tsx
+@@ -1,9 +1,14 @@
+ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+ import { level3d } from "../three/support";
+ 
++function RestoreDeck({ disable }: { disable: (value: boolean) => void }) {
++  useEffect(() => { disable(false); }, [disable]);
++  return null;
++}
++
+ const CardTable3D = lazy(() => import("../three/CardTable3D"));
+ import Icon from "@/components/ui/icon";
+-import Card, { suitInfo } from "../ui/Card";
++import Card, { parseCard, suitInfo } from "../ui/Card";
+ import Seat from "./Seat";
+ import type { DurakState, TableView } from "../types";
+ import { haptic } from "../api";
+@@ -18,12 +23,13 @@ function useWidth() {
+ export default function DurakBoard({ t, move, now, deck, tableColl }: { t: TableView<DurakState>; move: (a: string, d?: Record<string, unknown>) => Promise<boolean>; now: () => number; deck: string; tableColl?: string }) {
+   const st = t.state!;
+   const me = st.me;
+-  const w = Math.min(useWidth(), 720);
++  const w = Math.min(useWidth(), 1440);
+   const [sel, setSel] = useState<string | null>(null);
+-  const [drag, setDrag] = useState<{ card: string; x: number; y: number } | null>(null);
++  const [drag, setDrag] = useState<{ card: string; id: number; x: number; y: number; dx: number; dy: number } | null>(null);
+   const tableRef = useRef<HTMLDivElement>(null);
+   const prevLog = useRef(st.log.length);
+   const a = st.allowed;
++  const [sceneReady, setSceneReady] = useState(false);
+   const [use3d, setUse3d] = useState(false);
+   useEffect(() => { setUse3d(level3d() !== "off"); }, []);
+ 
+@@ -75,24 +81,30 @@ export default function DurakBoard({ t, move, now, deck, tableColl }: { t: Table
+   const opp = me === null ? others : order;
+ 
+   const maxHandW = w - 24;
+-  const cw = Math.max(46, Math.min(78, w / 5.6));
+-  const overlap = hand.length > 1 ? Math.min(cw * 0.78, Math.max(14, (maxHandW - cw) / (hand.length - 1))) : 0;
++  const rows = Math.ceil(hand.length / Math.max(1, Math.floor((maxHandW - 48) / 20) + 1)) || 1;
++  const columns = Math.ceil(hand.length / rows);
++  const cw = Math.max(46, Math.min(rows > 1 ? 56 : w >= 1024 ? 94 : 78, w / 5.6));
++  const overlap = columns > 1 ? Math.min(cw * .82, (maxHandW - cw) / (columns - 1)) : 0;
++  const rowStep = Math.ceil(cw * .64);
++  const fan = rows === 1 && hand.length > 1 && overlap > cw * .46 ? Math.min(9, hand.length * 1.35) : 0;
+   const tcw = Math.max(44, Math.min(70, w / 7.2));
+   const trump = suitInfo(st.trump);
+ 
+   const onPointerDown = (card: string) => (e: React.PointerEvent) => {
+-    if (!playable.has(card)) return;
+-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+-    setDrag({ card, x: e.clientX, y: e.clientY });
++    if (!e.isPrimary || e.button !== 0 || !playable.has(card)) return;
++    e.currentTarget.setPointerCapture(e.pointerId);
++    setDrag({ card, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
++  };
++  const onPointerMove = (e: React.PointerEvent) => {
++    if (drag?.id === e.pointerId) setDrag({ ...drag, dx: e.clientX - drag.x, dy: e.clientY - drag.y });
+   };
+-  const onPointerMove = (e: React.PointerEvent) => { if (drag) setDrag({ ...drag, x: e.clientX, y: e.clientY }); };
+   const onPointerUp = (e: React.PointerEvent) => {
+-    if (!drag) return;
++    if (!drag || drag.id !== e.pointerId) return;
+     const d = drag;
+     setDrag(null);
+     const tb = tableRef.current?.getBoundingClientRect();
+-    const moved = Math.abs(e.clientY - (e.currentTarget as HTMLElement).getBoundingClientRect().top) > 40;
+-    if (tb && moved && e.clientY < tb.bottom && e.clientY > tb.top) {
++    const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 8;
++    if (tb && moved && e.clientX >= tb.left && e.clientX <= tb.right && e.clientY < tb.bottom && e.clientY > tb.top) {
+       const el = document.elementsFromPoint(e.clientX, e.clientY).find(x => (x as HTMLElement).dataset?.pair !== undefined) as HTMLElement | undefined;
+       play(d.card, el ? Number(el.dataset.pair) : undefined).catch(() => {});
+     } else if (!moved) {
+@@ -115,10 +127,10 @@ export default function DurakBoard({ t, move, now, deck, tableColl }: { t: Table
+   })();
+ 
+   return (
+-    <div className="flex-1 flex flex-col min-h-0" onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+-      <div className="flex justify-around items-start gap-1 px-2 pt-2">
++    <div className="flex-1 flex flex-col min-h-0" onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setDrag(null)} onLostPointerCapture={() => setDrag(null)}>
++      <div className="relative z-[3] flex justify-around items-start gap-1 px-2 pt-2">
+         {opp.map(s => (
+-          <Seat key={s.i} s={s} active={st.waiting.includes(s.i)} deadline={st.deadline} now={now} total={t.turn_seconds} compact={opp.length > 3}
++          <Seat key={s.i} s={s} active={st.waiting.includes(s.i)} deadline={st.deadline} now={now} total={t.turn_seconds} compact={opp.length > 3} portrait={w >= 1024 ? 76 : 52}
+             badge={s.attacker ? <span className="absolute -top-1 -left-1 w-4 h-4 rounded-full bg-[#F04452] flex items-center justify-center"><Icon name="Swords" size={9} /></span> :
+               s.defender ? <span className="absolute -top-1 -left-1 w-4 h-4 rounded-full bg-[#369BFF] flex items-center justify-center"><Icon name="Shield" size={9} /></span> : null}>
+             <div className="flex h-5 items-end">
+@@ -134,8 +146,12 @@ export default function DurakBoard({ t, move, now, deck, tableColl }: { t: Table
+       <div className="flex-1 min-h-[180px] flex flex-col items-center justify-center relative" ref={tableRef}>
+         {use3d && (
+           <Suspense fallback={null}>
+-            <CardTable3D coll={tableColl || "classic"} deckColl={deck} deck={st.deck} trump={st.trump_card} discard={st.discard} seats={st.seats.length} me={me}
+-              dealKey={`${t.id}:${st.seats.length}:${st.deck_size}`} fallback={null} />
++            <div className="absolute inset-x-0 -inset-y-[8%] lg:-inset-y-[22%] pointer-events-none">
++            <CardTable3D trick={{ pairs: st.table, ready: setSceneReady,
++                targets: sel ? a?.defend[sel] ?? [] : [],
++                defend: i => { if (sel) play(sel, i).catch(() => {}); } }} coll={tableColl || "classic"} deckColl={deck} deck={st.deck} trump={st.trump_card} discard={st.discard} seats={st.seats.length} me={me}
++              dealKey={`${t.id}:${st.seats.length}:${st.deck_size}`} fallback={<RestoreDeck disable={setUse3d} />} />
++            </div>
+           </Suspense>
+         )}
+         <div className={`absolute left-2 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 z-[1] ${use3d ? "opacity-0 pointer-events-none" : ""}`}>
+@@ -153,7 +169,7 @@ export default function DurakBoard({ t, move, now, deck, tableColl }: { t: Table
+         {use3d && <div className="absolute left-3 bottom-8 w-8 h-8 rounded-full flex items-center justify-center text-lg z-[2]" style={{ background: "rgba(0,0,0,0.55)", border: "1px solid rgba(255,215,0,0.5)", color: trump.red ? "#ff4d5e" : "#fff" }} title={`Козырь: ${trump.name}`}>{trump.sym}</div>}
+         {use3d && st.deck > 0 && <span className="absolute left-3 top-2 font-oswald text-[11px] text-white/80 z-[2] px-2 py-0.5 rounded-full bg-black/50">колода {st.deck}</span>}
+         <div className="relative z-[2] flex flex-wrap justify-center gap-x-2 gap-y-3 max-w-[78%] px-2" style={{ perspective: 700 }}>
+-          {st.table.map((p, k) => {
++          {!(use3d && sceneReady) && st.table.map((p, k) => {
+             const canHere = sel && a?.defend[sel]?.includes(k);
+             return (
+               <div key={k} data-pair={k} className={`relative g-deal ${canHere ? "cursor-pointer" : ""}`} style={{ width: tcw * 1.25, height: tcw * 1.42 + 14, transform: use3d ? "rotateX(28deg)" : undefined, transformStyle: "preserve-3d" }}
+@@ -165,12 +181,12 @@ export default function DurakBoard({ t, move, now, deck, tableColl }: { t: Table
+           })}
+           {st.table.length === 0 && !st.finished && (
+             <div className="font-roboto text-xs text-white/40 text-center px-6">
+-              {st.opening && st.bout === 1 ? `Первым ходит ${st.seats[st.opening.player]?.name ?? ""} — младший козырь` : "Стол пуст"}
++              {st.opening && st.bout === 1 ? `Первым ходит ${st.seats[st.opening.player]?.name ?? ""} — младший козырь` : use3d ? null : "Стол пуст"}
+             </div>
+           )}
+         </div>
+-        {sel && a?.defend[sel] && a.defend[sel].length > 1 && <p className="mt-3 font-roboto text-xs text-[#9cc7ff]">Нажмите карту, которую хотите побить</p>}
+-        <p className="absolute bottom-1 left-0 right-0 text-center font-roboto text-xs z-[2]" style={{ color: me !== null && st.waiting.includes(me) ? "#FFE27A" : "rgba(255,255,255,0.55)" }}>{status}</p>
++        {sel && a?.defend[sel] && a.defend[sel].length > 1 && <p className="absolute top-2 z-[2] px-3 py-1 bg-black/70 rounded-full font-roboto text-xs text-[#9cc7ff]">Нажмите карту, которую хотите побить</p>}
++        <p className="absolute bottom-1 left-0 right-0 text-center font-roboto text-sm z-[2] bg-black/55 rounded-xl w-fit mx-auto px-4 py-1" style={{ color: me !== null && st.waiting.includes(me) ? "#FFE27A" : "rgba(255,255,255,0.55)" }}>{status}</p>
+       </div>
+ 
+       {me !== null && !st.finished && (
+@@ -180,20 +196,38 @@ export default function DurakBoard({ t, move, now, deck, tableColl }: { t: Table
+             {a?.pass && <ActionBtn color="#20C879" icon="Check" label={a.pass_label} onClick={() => move("pass").catch(() => {})} />}
+             {sel && a?.transfer.includes(sel) && <ActionBtn color="#369BFF" icon="Repeat" label="Перевести" onClick={() => play(sel, -1).catch(() => {})} />}
+           </div>
+-          <div className="relative mx-auto" style={{ height: cw * 1.42 + 18, width: Math.min(maxHandW, cw + overlap * Math.max(0, hand.length - 1)) }}>
++          <div className="relative mx-auto" style={{ height: cw * 1.42 + 18 + rowStep * (rows - 1), width: cw + overlap * Math.max(0, columns - 1) }}>
+             {hand.map((c, k) => {
+               const ok = playable.has(c);
+-              const isDrag = drag?.card === c;
++              const moving = drag?.card === c && Math.hypot(drag.dx, drag.dy) >= 8;
++              const pos = columns > 1 ? 2 * (k % columns) / (columns - 1) - 1 : 0;
++              const tilt = pos * fan;
++              const lift = (1 - pos * pos) * fan * 1.4;
++              const face = parseCard(c);
+               return (
+-                <div key={c} className="absolute bottom-0 touch-none" style={{ left: k * overlap, zIndex: k + (sel === c ? 50 : 0), transform: isDrag ? `translate(${drag!.x - window.innerWidth / 2}px, ${drag!.y - window.innerHeight + 60}px)` : undefined, transition: isDrag ? "none" : undefined }}
++                <button key={c} type="button" data-hand={c} aria-pressed={sel === c}
++                  aria-label={face.label + " " + face.name} aria-disabled={!ok}
++                  className="absolute touch-none rounded-lg focus-visible:outline-2 focus-visible:outline-amber-200"
++                  style={{ left: (k % columns) * overlap, bottom: 4 + rowStep * (rows - 1 - Math.floor(k / columns)),
++                    zIndex: moving ? 120 : k + (sel === c ? 60 : 0),
++                    transform: moving ? `translate3d(${drag.dx}px,${drag.dy - lift}px,0) rotate(${tilt}deg)` : `translateY(${-lift}px) rotate(${tilt}deg)`,
++                    transition: moving ? "none" : "transform .18s ease, left .22s ease",
++                    cursor: moving ? "grabbing" : ok ? "grab" : "default" }}
+                   onPointerDown={onPointerDown(c)}
+-                  onClick={() => { if (!ok) { sfx.error(); haptic("error"); } }}>
++                  onKeyDown={e => { if (e.key === "Escape") setSel(null); }}
++                  onClick={e => {
++                    if (!ok) { sfx.error(); haptic("error"); return; }
++                    if (e.detail === 0) {
++                      if (sel === c) play(c).catch(() => {});
++                      else setSel(c);
++                    }
++                  }}>
+                   <Card card={c} w={cw} selected={sel === c} playable={ok} dim={!ok && !!a && (a.attack.length + Object.keys(a.defend).length + a.transfer.length) > 0} />
+-                </div>
++                </button>
+               );
+             })}
+           </div>
+-          <p className="text-center font-roboto text-[10px] text-white/35 pb-1">Нажмите карту дважды или перетащите её на стол</p>
++          <p className="text-center font-roboto text-[11px] text-white/70 pb-1">Нажмите карту дважды или перетащите её на стол</p>
+         </div>
+       )}
+     </div>
+diff --git a/src/games/table/Seat.tsx b/src/games/table/Seat.tsx
+index 61d250a..bea19bd 100644
+--- a/src/games/table/Seat.tsx
++++ b/src/games/table/Seat.tsx
+@@ -22,10 +22,10 @@ export function TurnTimer({ deadline, now, total, size = 54 }: { deadline: numbe
+   );
+ }
+ 
+-export default function Seat({ s, active, deadline, now, total, children, badge, compact }: {
+-  s: SeatState; active: boolean; deadline: number; now: () => number; total: number; children?: React.ReactNode; badge?: React.ReactNode; compact?: boolean;
++export default function Seat({ s, active, deadline, now, total, children, badge, compact, portrait }: {
++  s: SeatState; active: boolean; deadline: number; now: () => number; total: number; children?: React.ReactNode; badge?: React.ReactNode; compact?: boolean; portrait?: number;
+ }) {
+-  const size = compact ? 38 : 44;
++  const size = compact ? 38 : portrait ?? 44;
+   const [react, setReact] = useState(false);
+   const was = useRef(active);
+   useEffect(() => {
+diff --git a/src/games/three/ArenaSurface.tsx b/src/games/three/ArenaSurface.tsx
+new file mode 100644
+index 0000000..bcedd19
+--- /dev/null
++++ b/src/games/three/ArenaSurface.tsx
+@@ -0,0 +1,76 @@
++import { useMemo, useEffect } from "react";
++import { useThree } from "@react-three/fiber";
++import * as THREE from "three";
++import { COLL_MAT } from "./materials";
++
++function textile(color: string) {
++  const canvas = document.createElement("canvas");
++  canvas.width = canvas.height = 1024;
++  const ctx = canvas.getContext("2d")!;
++  ctx.fillStyle = color;
++  ctx.fillRect(0,0,1024,1024);
++  const pixels = ctx.getImageData(0,0,1024,1024);
++  let seed = 43;
++  for (let i=0; i<pixels.data.length; i+=4) {
++    seed = Math.imul(seed,1664525)+1013904223 | 0;
++    const gain = 1 + seed / 1.15e10;
++    for(let k=i;k<i+3;k++) pixels.data[k] *= gain;
++  }
++  ctx.putImageData(pixels,0,0);
++  const shade = ctx.createRadialGradient(512,512,90,512,512,512);
++  shade.addColorStop(0,"#00000000");
++  shade.addColorStop(.82,"#00120f44");
++  shade.addColorStop(1,"#000907db");
++  ctx.fillStyle=shade;
++  ctx.fillRect(0,0,1024,1024);
++  ctx.strokeStyle="#f5deb477";
++  for(const radius of [438,442,134,140]){
++    ctx.beginPath();
++    ctx.arc(512,512,radius,0,2*Math.PI);
++    ctx.stroke();
++  }
++  ctx.translate(512,512);
++  ctx.scale(.68,1);
++  ctx.textAlign="center";
++  ctx.fillStyle="#f7e4b458";
++  ctx.font="78px Georgia";
++  ctx.fillText("♛",0,-6);
++  ctx.font="bold 23px Georgia";
++  ctx.fillText("G R A N D   R O Y A L",0,34);
++  const map=new THREE.CanvasTexture(canvas);
++  map.colorSpace=THREE.SRGBColorSpace;
++  map.anisotropy=4;
++  return map;
++}
++
++export default function ArenaSurface({coll}:{coll:string}){
++  const c=COLL_MAT[coll] || COLL_MAT.classic;
++  const width=useThree(s=>Math.min(1.48,Math.max(1,s.size.width/s.size.height/1.53)));
++  const map=useMemo(()=>textile(c.felt),[c.felt]);
++  useEffect(()=>()=>map.dispose(),[map]);
++  return <group rotation={[-Math.PI/2,0,0]} scale={[1.96*width,1.26,1]}>
++    <mesh receiveShadow>
++      <circleGeometry args={[1,128]}/>
++      <meshStandardMaterial map={map} roughness={.96}/>
++    </mesh>
++    <mesh position={[0,0,-.045]}>
++      <torusGeometry args={[1.045,.086,20,128]}/>
++      <meshPhysicalMaterial color="#482417" roughness={.39} clearcoat={.85}/>
++    </mesh>
++    {[.974,1.108].map(r=><mesh key={r} position={[0,0,.014]}>
++      <torusGeometry args={[r,.009,8,128]}/>
++      <meshStandardMaterial color={c.metal} metalness={.83} roughness={.28}/>
++    </mesh>)}
++    <mesh position={[0,0,.028]}>
++      <torusGeometry args={[1.044,.045,16,128]}/>
++      <meshPhysicalMaterial color="#221813" roughness={.57} sheen={.38} sheenColor="#b3936a"/>
++    </mesh>
++  </group>;
++}
++
++// Fit the entire rail, including the near edge, at narrow aspect ratios.
++export function ArenaRig({children}:{children:React.ReactNode}){
++  const aspect=useThree(s=>s.size.width / Math.max(1,s.size.height));
++  const scale=Math.min(1,aspect/1.53);
++  return <group position={[0,0,-.12*scale]} scale={[scale,scale,Math.min(1.05,scale*1.35)]}>{children}</group>;
++}
+diff --git a/src/games/three/CardTable3D.tsx b/src/games/three/CardTable3D.tsx
+index d1d3601..438187e 100644
+--- a/src/games/three/CardTable3D.tsx
++++ b/src/games/three/CardTable3D.tsx
+@@ -1,13 +1,16 @@
+ import { useEffect, useMemo, useRef } from "react";
+ import * as THREE from "three";
+-import { useFrame, useLoader } from "@react-three/fiber";
++import { useFrame, useLoader, useThree } from "@react-three/fiber";
+ import Stage from "./Stage";
+-import { Card3D, TableTop, cardFace } from "./Props";
++import ArenaSurface, { ArenaRig } from "./ArenaSurface";
++import { Card3D, cardFace } from "./Props";
+ import { COLL_MAT, collKey } from "./materials";
+ import { COLLECTIONS } from "../ui/collections";
+ import { sfx } from "../ui/fx";
+ 
+-type Props = { coll: string; deckColl: string; deck: number; trump: string | null; discard: number; seats: number; me: number | null; dealKey: string; fallback: React.ReactNode };
++import TableTrick, { type TrickProps } from "./TableTrick";
++
++type Props = { trick?: TrickProps; coll: string; deckColl: string; deck: number; trump: string | null; discard: number; seats: number; me: number | null; dealKey: string; fallback: React.ReactNode };
+ 
+ const UI = (c: string) => c;
+ 
+@@ -34,13 +37,14 @@ function DeckStack({ count, back, edge, shuffleKey }: { count: number; back: str
+     const gold = new THREE.MeshStandardMaterial({ color: edge, metalness: 0.95, roughness: 0.25 });
+     return [side, side, top, gold, side, side];
+   }, [tex, edge]);
++  useEffect(() => () => { for (const mat of new Set(mats)) mat.dispose(); }, [mats]);
+   const half = Math.max(1, Math.ceil(count / 2));
+   const h = (n: number) => Math.max(0.004, n * 0.0032);
+   if (count <= 0) return null;
+   return (
+     <group position={[-1.25, 0, 0]} rotation={[0, 0.25, 0]}>
+       <group ref={left}><mesh position={[0, h(half) / 2, 0]} material={mats} castShadow receiveShadow><boxGeometry args={[0.63, h(half), 0.88]} /></mesh></group>
+-      <group ref={right}><mesh position={[0, h(half) + h(count - half) / 2, 0]} material={mats} castShadow receiveShadow><boxGeometry args={[0.63, h(count - half), 0.88]} /></mesh></group>
++      {count > half && <group ref={right}><mesh position={[0, h(half) + h(count - half) / 2, 0]} material={mats} castShadow receiveShadow><boxGeometry args={[0.63, h(count - half), 0.88]} /></mesh></group>}
+     </group>
+   );
+ }
+@@ -51,6 +55,8 @@ function Deal({ seats, me, back, edge, dealKey }: { seats: number; me: number |
+   const t0 = useRef(-1);
+   const last = useRef(dealKey);
+   const N = Math.min(18, seats * 6);
++  const offset=useThree(s=>Math.min(.48,Math.max(0,s.size.width/s.size.height/1.53-1)));
++  const from = useMemo(() => new THREE.Vector3(-1.43-offset*1.555, 0.12, 0), [offset]);
+   useEffect(() => { if (dealKey !== last.current) { last.current = dealKey; t0.current = 0.5; } }, [dealKey]);
+   const targets = useMemo(() => Array.from({ length: seats }).map((_, i) => {
+     const rel = me === null ? i : (i - me + seats) % seats;
+@@ -66,7 +72,7 @@ function Deal({ seats, me, back, edge, dealKey }: { seats: number; me: number |
+     g.children.forEach((c, k) => {
+       const start = 1.3 + k * 0.07;
+       const p = Math.min(1, Math.max(0, (t0.current - start) / 0.38));
+-      const from = new THREE.Vector3(-1.25, 0.12, 0);
++      if (p <= 0 || p >= 1) { c.visible = false; return; }
+       const to = targets[k % seats];
+       c.position.lerpVectors(from, to, p);
+       c.position.y = 0.05 + Math.sin(p * Math.PI) * 0.45;
+@@ -81,7 +87,7 @@ function Deal({ seats, me, back, edge, dealKey }: { seats: number; me: number |
+ 
+ function Trump({ card, back, edge }: { card: string; back: string; edge: string }) {
+   void cardFace(UI(card));
+-  return <Card3D back={back} face={card} edge={edge} position={[-1.05, 0.004, 0.05]} rotation={[-Math.PI / 2, 0, Math.PI / 2 + 0.25]} />;
++  return <Card3D back={back} face={card} edge={edge} position={[-.96, 0.002, 0.06]} rotation={[-Math.PI / 2, 0, Math.PI / 2 + 0.25]} />;
+ }
+ 
+ function Discard({ n, back, edge }: { n: number; back: string; edge: string }) {
+@@ -89,10 +95,16 @@ function Discard({ n, back, edge }: { n: number; back: string; edge: string }) {
+   return <group position={[1.3, 0, -0.1]}>{Array.from({ length: items }).map((_, k) => <Card3D key={k} back={back} edge={edge} position={[Math.sin(k * 7) * 0.05, 0.006 + k * 0.004, Math.cos(k * 5) * 0.05]} rotation={[Math.PI / 2, 0, k * 0.37]} />)}</group>;
+ }
+ 
++function Pile({side,children}:{side:number;children:React.ReactNode}) {
++  const offset=useThree(s=>Math.min(.48,Math.max(0,s.size.width/s.size.height/1.53-1)));
++  const size = .64 + offset * .46;
++  return <group position={[side*(.63+offset*.98),0,0]} scale={size}>{children}</group>;
++}
++
+ function Lamp({ accent }: { accent: string }) {
+   const l = useRef<THREE.PointLight>(null);
+   useFrame(s => { if (l.current) l.current.intensity = 5 + Math.sin(s.clock.elapsedTime * 0.7) * 0.4; });
+-  return <pointLight ref={l} position={[0, 2.4, 0.4]} distance={6} color={accent === "#FFD700" ? "#ffe2b0" : accent} castShadow />;
++  return <pointLight ref={l} position={[0, 2.4, 0.4]} distance={6} color={accent === "#FFD700" ? "#ffe2b0" : accent} />;
+ }
+ 
+ /** 3D-подложка карточного стола: материал стола и рубашки — из надетых коллекций. Карты в руке и на столе — интерактивный слой поверх. */
+@@ -101,14 +113,19 @@ export default function CardTable3D(p: Props) {
+   const back = COLLECTIONS[dk]?.card || "/games/coll/royal_gold_card.webp";
+   const edge = COLL_MAT[dk].metal;
+   return (
+-    <Stage fallback={p.fallback} className="absolute inset-0" camera={{ position: [0, 3.1, 2.3], fov: 42 }} env="lobby" floorShadow={false}>
+-      <group position={[0, -0.25, 0]}>
+-        <TableTop coll={tk} w={3.8} d={2.4} />
++    <Stage fallback={p.fallback} className="absolute inset-0" camera={{ position: [0, 3.65, 1.65], fov: 44 }} env="lobby" floorShadow={false}>
++      <ArenaRig>
++        <ArenaSurface coll={tk} />
++        <Pile side={-1}>
+         <DeckStack count={Math.min(52, p.deck)} back={back} edge={edge} shuffleKey={p.dealKey} />
+         {p.trump && p.deck > 0 && <Trump card={p.trump} back={back} edge={edge} />}
++        </Pile>
++        <Pile side={1}>
+         {p.discard > 0 && <Discard n={p.discard} back={back} edge={edge} />}
++        </Pile>
++        {p.trick && <TableTrick {...p.trick} back={back} edge={edge} />}
+         <Deal seats={p.seats} me={p.me} back={back} edge={edge} dealKey={p.dealKey} />
+-      </group>
++      </ArenaRig>
+       <Lamp accent={COLL_MAT[tk].accent} />
+     </Stage>
+   );
+diff --git a/src/games/three/Props.tsx b/src/games/three/Props.tsx
+index 1c36a66..d7f6557 100644
+--- a/src/games/three/Props.tsx
++++ b/src/games/three/Props.tsx
+@@ -1,4 +1,5 @@
+-import { useMemo, useRef } from "react";
++import { pipPositions } from "../ui/pips";
++import { useEffect, useMemo, useRef } from "react";
+ import * as THREE from "three";
+ import { useFrame, useLoader } from "@react-three/fiber";
+ import { RoundedBox } from "@react-three/drei";
+@@ -79,6 +80,7 @@ export function Card3D({ back, face, position = [0, 0, 0], rotation = [0, 0, 0],
+     const bk = new THREE.MeshPhysicalMaterial({ map: backTex, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.25 });
+     return [side, side, side, side, fr, bk];
+   }, [backTex, faceTex, edge]);
++  useEffect(() => () => { for (const mat of new Set(mats)) mat.dispose(); }, [mats]);
+   return (
+     <mesh position={position} rotation={rotation} scale={scale} material={mats} castShadow receiveShadow>
+       <boxGeometry args={[0.63, 0.88, 0.012]} />
+@@ -105,7 +107,18 @@ export function cardFace(code: string) {
+   c.font = "bold 44px Georgia"; c.textAlign = "center";
+   c.fillText(lbl, 34, 56); c.font = "40px Georgia"; c.fillText(sym, 34, 96);
+   c.save(); c.translate(222, 302); c.rotate(Math.PI); c.font = "bold 44px Georgia"; c.fillText(lbl, 0, 0); c.font = "40px Georgia"; c.fillText(sym, 0, 40); c.restore();
+-  c.font = `${["11", "12", "13"].includes(rank) ? 120 : 150}px Georgia`; c.fillText(sym, 128, 230);
++  const count = Number(rank);
++  if (count >= 2 && count <= 10) {
++    c.font = "56px Georgia";
++    c.textBaseline = "middle";
++    const pip = (x:number,y:number) => {
++      c.save(); c.translate(x,y); if (y>179) c.rotate(Math.PI);
++      c.fillText(sym,0,0); c.restore();
++    };
++    for (const [x,y] of pipPositions(count)) pip(x*2.56,y*3.58);
++  } else {
++    c.font = "128px Georgia"; c.fillText(sym,128,220);
++  }
+   if (["11", "12", "13"].includes(rank)) { c.font = "bold 64px Georgia"; c.fillText(lbl, 128, 300); }
+   const t = new THREE.CanvasTexture(cv);
+   t.colorSpace = THREE.SRGBColorSpace;
+diff --git a/src/games/three/Stage.tsx b/src/games/three/Stage.tsx
+index 6688940..9e93f8b 100644
+--- a/src/games/three/Stage.tsx
++++ b/src/games/three/Stage.tsx
+@@ -1,3 +1,4 @@
++import { sample, type Tier } from "./performance";
+ import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+ import { Canvas, useFrame } from "@react-three/fiber";
+ import { Environment, ContactShadows, Lightformer } from "@react-three/drei";
+@@ -12,17 +13,22 @@ class Guard extends Component<{ fallback: ReactNode; children: ReactNode }, { er
+ }
+ 
+ /** Счётчик кадров: при стабильно низкой частоте переключает клуб на 2D (callback onDegrade) и пишет FPS в window.__g24fps для замеров. */
+-function FpsGuard({ onDegrade }: { onDegrade: () => void }) {
++function FpsGuard({ tier, onDegrade }: { tier: Tier; onDegrade: (next: Tier) => void }) {
+   const acc = useRef({ t: 0, n: 0, low: 0 });
+   useFrame((_, dt) => {
+     const a = acc.current;
++    if (document.hidden || dt > 1) {
++      a.t = a.n = a.low = 0;
++      return;
++    }
+     a.t += dt; a.n++;
+     if (a.t >= 1) {
+       const fps = a.n / a.t;
+       (window as unknown as { __g24fps?: number[] }).__g24fps = [...((window as unknown as { __g24fps?: number[] }).__g24fps || []).slice(-30), Math.round(fps)];
+-      a.low = fps < 24 ? a.low + 1 : 0;
++      const next = sample(tier, a.low, fps);
++      a.low = next.slow;
+       a.t = 0; a.n = 0;
+-      if (a.low >= 4) { markDegraded(); onDegrade(); }
++      if (next.tier !== tier) onDegrade(next.tier);
+     }
+   });
+   return null;
+@@ -42,16 +48,17 @@ const ENV: Record<string, [string, string, number]> = {
+ export default function Stage({ children, fallback, className = "", camera = { position: [0, 2.2, 5], fov: 40 }, env = "studio", floorShadow = true, frameloop = "always" }: StageProps) {
+   const [lvl, setLvl] = useState<"off" | "lite" | "full" | null>(null);
+   useEffect(() => { setLvl(level3d()); }, []);
+-  if (lvl === null) return <div className={className}>{fallback}</div>;
+-  if (lvl === "off") return <div className={className}>{fallback}</div>;
++  if (lvl === null) return null;
++  if (lvl === "off") return <div data-graphics-tier={lvl} className={className}>{fallback}</div>;
+   const cp = canvasProps(lvl);
+   return (
+-    <div className={className}>
++    <div data-graphics-tier={lvl} className={className}>
+       <Guard fallback={fallback}>
+-      <Suspense fallback={fallback}>
++      <Suspense fallback={null}>
+         <Canvas {...cp} frameloop={frameloop} camera={{ position: camera.position, fov: camera.fov ?? 40 }}
+-          onCreated={({ gl }) => { gl.toneMappingExposure = 1.05; }}>
+-          <FpsGuard onDegrade={() => setLvl("off")} />
++          onCreated={({ gl }) => { gl.toneMappingExposure = 1.05;
++            gl.domElement.addEventListener("webglcontextlost", () => setLvl("off"), { once: true }); }}>
++          <FpsGuard tier={lvl} onDegrade={setLvl} />
+           <ambientLight intensity={0.25} />
+           <spotLight position={[3, 6, 4]} angle={0.45} penumbra={0.8} intensity={60} castShadow={lvl === "full"} shadow-mapSize={[1024, 1024]} color="#ffe6b8" />
+           <pointLight position={[-4, 2, -2]} intensity={8} color="#9fc4ff" />
+diff --git a/src/games/three/TableTrick.tsx b/src/games/three/TableTrick.tsx
+new file mode 100644
+index 0000000..07150b8
+--- /dev/null
++++ b/src/games/three/TableTrick.tsx
+@@ -0,0 +1,120 @@
++import { useEffect, useRef } from "react";
++import { Html } from "@react-three/drei";
++import { useFrame, useThree } from "@react-three/fiber";
++import type { Group } from "three";
++import { Card3D } from "./Props";
++import { animationsOn } from "../ui/fx";
++import { parseCard } from "../ui/Card";
++import type { DurakState } from "../types";
++
++export type TrickProps = {
++  pairs: DurakState["table"];
++  targets: number[];
++  defend: (index: number) => void;
++  ready: (active: boolean) => void;
++};
++
++function Landing({
++  face,
++  cover,
++  back,
++  edge,
++}: {
++  face: string;
++  cover: boolean;
++  back: string;
++  edge: string;
++}) {
++  const mesh = useRef<Group>(null);
++  const elapsed = useRef(animationsOn() ? 0 : 1);
++  useFrame((_, dt) => {
++    if (!mesh.current || elapsed.current >= 1) return;
++    elapsed.current = Math.min(1, elapsed.current + Math.min(dt, 0.05) / 0.32);
++    const remaining = (1 - elapsed.current) ** 2;
++    mesh.current.position.y = remaining * 0.42;
++    mesh.current.position.z = remaining * (cover ? 0.6 : -0.6);
++    mesh.current.rotation.x = remaining * 0.55;
++    mesh.current.rotation.z = remaining * (cover ? -0.3 : 0.3);
++  });
++  return (
++    <group position={cover ? [0.17, 0.03, 0.13] : [0, 0.01, 0]}>
++      <group ref={mesh}>
++        <Card3D
++          face={face}
++          back={back}
++          edge={edge}
++          rotation={[-Math.PI / 2, 0, cover ? -0.17 : 0.035]}
++        />
++      </group>
++    </group>
++  );
++}
++
++export default function TableTrick({
++  pairs,
++  targets,
++  defend,
++  ready,
++  back,
++  edge,
++}: TrickProps & { back: string; edge: string }) {
++  const { width, height } = useThree((s) => s.size);
++  const aspect = width / Math.max(1, height);
++  const expansion = Math.min(0.48, Math.max(0, aspect / 1.53 - 1));
++  const span = 1.94 + expansion * 2.92;
++  const cols = Math.min(
++    pairs.length || 1,
++    expansion > 0.3 && pairs.length === 4 ? 4 : 3,
++  );
++  const rows = Math.ceil(pairs.length / cols);
++  const scale = Math.min(1.02, span / cols / 0.96, rows > 1 ? 0.82 : 1.02);
++  const depth = Math.min(
++    1.35,
++    1.05 / Math.max(0.01, Math.min(1, aspect / 1.53)),
++  );
++  const pixels = ((height * Math.min(1, aspect / 1.53)) / 3.24) * scale;
++  useEffect(() => {
++    ready(true);
++    return () => ready(false);
++  }, [ready]);
++  return (
++    <group>
++      {pairs.map(({ a, d }, i) => {
++        const row = Math.floor(i / cols);
++        const n = Math.min(cols, pairs.length - row * cols);
++        const x = ((i % cols) - (n - 1) / 2) * 0.96 - 0.07;
++        const z = (row - (rows - 1) / 2) * 1.13 - 0.04;
++        const card = parseCard(a);
++        const active = targets.includes(i);
++        return (
++          <group key={a} position={[x * scale, 0, z * scale]} scale={scale}>
++            <Landing face={a} cover={false} back={back} edge={edge} />
++            {d && <Landing face={d} cover back={back} edge={edge} />}
++            {!d && (
++              <Html center position={[0, 0.03, 0]} zIndexRange={[4, 3]}>
++                <button
++                  type="button"
++                  data-pair={i}
++                  aria-label={`Побить: ${card.label} ${card.name}`}
++                  aria-disabled={!active}
++                  onClick={() => {
++                    if (active) defend(i);
++                  }}
++                  className="block rounded-md pointer-events-auto"
++                  style={{
++                    width: Math.max(40, pixels * 0.69),
++                    height: Math.max(44, pixels * 0.83 * depth),
++                    cursor: active ? "pointer" : "default",
++                    boxShadow: active
++                      ? "0 0 0 2px #71deff,0 0 18px #42c7ff"
++                      : undefined,
++                  }}
++                />
++              </Html>
++            )}
++          </group>
++        );
++      })}
++    </group>
++  );
++}
+diff --git a/src/games/three/performance.ts b/src/games/three/performance.ts
+new file mode 100644
+index 0000000..e952268
+--- /dev/null
++++ b/src/games/three/performance.ts
+@@ -0,0 +1,8 @@
++export type Tier = "full" | "lite" | "off";
++
++// Count sustained slow frames only while the scene is visible.
++export function sample(tier: Tier, slow: number, fps: number): {tier:Tier; slow:number} {
++  const count = fps < 24 ? slow + 1 : 0;
++  if (count < 4 || tier === "off") return {tier, slow: count};
++  return {tier: tier === "full" ? "lite" : "off", slow:0};
++}
+diff --git a/src/games/three/support.ts b/src/games/three/support.ts
+index 33214d3..fc520c6 100644
+--- a/src/games/three/support.ts
++++ b/src/games/three/support.ts
+@@ -9,7 +9,7 @@ export function hasWebGL() {
+   if (typeof window === "undefined") return false;
+   try {
+     const c = document.createElement("canvas");
+-    const gl = (c.getContext("webgl2") || c.getContext("webgl")) as WebGLRenderingContext | null;
++    const gl = c.getContext("webgl2");
+     webgl = !!gl;
+     gl?.getExtension("WEBGL_lose_context")?.loseContext();
+   } catch { webgl = false; }
+diff --git a/src/games/ui/BottomNav.tsx b/src/games/ui/BottomNav.tsx
+index 153fd07..f3220d9 100644
+--- a/src/games/ui/BottomNav.tsx
++++ b/src/games/ui/BottomNav.tsx
+@@ -10,11 +10,34 @@ const ITEMS = [
+   { to: "/games/profile", icon: "UserRound", label: "Профиль" },
+ ] as const;
+ 
++const DESKTOP_ITEMS = [
++  ITEMS[0],
++  { to: "/games/durak", icon: "Spade", label: "Дурак" },
++  { to: "/games/tournaments", icon: "Medal", label: "Турниры" },
++  { to: "/games/friends", icon: "Users", label: "Друзья" },
++  ...ITEMS.slice(1),
++  { to: "/games/gifts", icon: "Gift", label: "Подарки" },
++  { to: "/games/settings", icon: "Settings", label: "Настройки" },
++] as const;
++
+ export default function BottomNav() {
+   const path = useRouterState({ select: s => s.location.pathname });
+   const { lobby } = useClub();
+   return (
+-    <nav className="fixed bottom-0 left-0 right-0 z-40" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)", background: "linear-gradient(180deg, rgba(8,7,4,0.82), rgba(4,4,2,0.97))", borderTop: "1px solid rgba(255,215,0,0.18)", backdropFilter: "blur(10px)" }}>
++    <>
++    <nav aria-label="Разделы клуба" className="hidden lg:block fixed inset-y-0 left-0 w-52 z-40 overflow-y-auto bg-[#090e10]/95 border-r border-white/10 px-3 py-6">
++      <Link to="/games" className="flex items-center gap-3 px-3 mb-8 text-[#e9c987] font-oswald tracking-widest">
++        <Icon name="Crown" size={26} /> GRAND ROYAL
++      </Link>
++      {DESKTOP_ITEMS.map(item => {
++        const active = path.replace(/\/$/, "") === item.to;
++        return <Link key={item.to} to={item.to} aria-current={active ? "page" : undefined}
++          className={`flex items-center gap-3 px-4 h-12 rounded-xl mb-1 transition-colors ${active ? "bg-[#e9c987]/15 text-[#ffe0a2]" : "text-white/75 hover:bg-white/10 hover:text-white"}`}>
++          <Icon name={item.icon} size={19} />{item.label}
++        </Link>;
++      })}
++    </nav>
++    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)", background: "linear-gradient(180deg, rgba(8,7,4,0.82), rgba(4,4,2,0.97))", borderTop: "1px solid rgba(255,215,0,0.18)", backdropFilter: "blur(10px)" }}>
+       <div className="max-w-xl mx-auto grid grid-cols-5 h-[68px]">
+         {ITEMS.map(it => {
+           const on = "exact" in it && it.exact ? path === "/games" || path === "/games/" : path.startsWith(it.to);
+@@ -31,5 +54,6 @@ export default function BottomNav() {
+         })}
+       </div>
+     </nav>
++    </>
+   );
+ }
+diff --git a/src/games/ui/Card.tsx b/src/games/ui/Card.tsx
+index f42c7ea..9932780 100644
+--- a/src/games/ui/Card.tsx
++++ b/src/games/ui/Card.tsx
+@@ -1,3 +1,4 @@
++import { pipPositions } from "./pips";
+ import { memo } from "react";
+ import { COLLECTIONS } from "./collections";
+ 
+@@ -28,10 +29,20 @@ type Props = {
+   onClick?: () => void; style?: React.CSSProperties; className?: string; flip?: boolean;
+ };
+ 
++function Pips({count, symbol, color, w}: { count: number; symbol: string; color: string; w: number }) {
++  const points = pipPositions(count);
++  return <div aria-hidden className="absolute inset-0 font-serif leading-none" style={{ color, fontSize: w * .235 }}>
++    {points.map(([x,y]) => <span key={x + "-" + y} className="absolute" style={{
++      left: x + "%", top: y + "%", transform: `translate(-50%,-50%) rotate(${y > 50 ? 180 : 0}deg)`
++    }}>{symbol}</span>)}
++  </div>;
++}
++
+ function CardFace({ card, w }: { card: string; w: number }) {
+   const p = parseCard(card);
+   const color = p.red ? "#c0182b" : "#111";
+   const court = COURT[p.rank];
++  const count = Number(p.label);
+   const corner = Math.max(10, w * 0.2);
+   return (
+     <div className="absolute inset-0 rounded-[inherit] overflow-hidden g-paper" style={{ background: "linear-gradient(160deg, #fffdf6 0%, #f3ecd9 100%)" }}>
+@@ -42,8 +53,8 @@ function CardFace({ card, w }: { card: string; w: number }) {
+       <div className="absolute right-[6%] bottom-[4%] flex flex-col items-center leading-none font-bold rotate-180" style={{ color, fontSize: corner, fontFamily: "Georgia, serif" }}>
+         <span>{p.label}</span><span style={{ fontSize: corner * 0.9 }}>{p.sym}</span>
+       </div>
+-      {court ? (
+-        <div className="absolute inset-[16%_14%] rounded-[4px] overflow-hidden" style={{ border: `1px solid ${p.red ? "#c0182b55" : "#0005"}` }}>
++      {count >= 2 && count <= 10 && w >= 44 ? <Pips count={count} symbol={p.sym} color={color} w={w} /> : court ? (
++        <div className="absolute inset-[17%_21%] rounded-[4px] overflow-hidden" style={{ border: `1px solid ${p.red ? "#c0182b55" : "#0005"}` }}>
+           <img src={`/games/court-${court}.webp`} alt="" draggable={false} className="w-full h-full object-cover" style={{ filter: p.red ? "none" : "grayscale(0.35) contrast(1.05)" }} />
+           <span className="absolute top-0.5 left-1 font-bold" style={{ color, fontSize: corner * 0.85 }}>{p.sym}</span>
+         </div>
+diff --git a/src/games/ui/pips.ts b/src/games/ui/pips.ts
+new file mode 100644
+index 0000000..41368c4
+--- /dev/null
++++ b/src/games/ui/pips.ts
+@@ -0,0 +1,12 @@
++// Face coordinates in percent, shared by HTML and WebGL.
++export function pipPositions(count: number) {
++  const levels =
++    count >= 9 ? [18, 39, 61, 82] : count >= 6 ? [18, 50, 82] : [18, 82];
++  const points = levels.flatMap((y) =>
++    (count < 4 ? [50] : [31, 69]).map((x) => [x, y]),
++  );
++  if ([3, 5, 9].includes(count)) points.push([50, 50]);
++  if ([7, 8, 10].includes(count)) points.push([50, count === 10 ? 29 : 34]);
++  if ([8, 10].includes(count)) points.push([50, count === 10 ? 71 : 66]);
++  return points;
++}
+diff --git a/src/routes/games.index.tsx b/src/routes/games.index.tsx
+index 286a82e..8e3ee39 100644
+--- a/src/routes/games.index.tsx
++++ b/src/routes/games.index.tsx
+@@ -52,7 +52,7 @@ function ClubHome() {
+   const prog = me.level.to ? Math.min(100, ((me.level.xp - me.level.from) / (me.level.to - me.level.from)) * 100) : 100;
+ 
+   return (
+-    <div className="max-w-xl mx-auto px-3" style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)" }}>
++    <div className="max-w-xl mx-auto px-3 md:max-w-3xl lg:max-w-[1800px] lg:px-8 2xl:px-12" style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)" }}>
+       <Suspense fallback={null}><ClubEntrance /></Suspense>
+       <header className="flex items-center gap-2.5 py-2">
+         <img src="/games/logo.webp" alt="СКУПКА24 GAMES" className="w-11 h-11 object-contain g-float" />
+@@ -116,15 +116,15 @@ function ClubHome() {
+ 
+       <section className="mt-5">
+         <SectionTitle>Игровые залы</SectionTitle>
+-        <div className="grid grid-cols-2 gap-2.5">
++        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3 lg:gap-4">
+           {openHalls.map((h, i) => {
+             const games = h.games.filter(isOpen);
+             const solo = games.every(g => soloLive.has(g));
+             const players = games.reduce((s, g) => s + (live.get(g)?.players_at_tables || 0), 0);
+             const tables = games.reduce((s, g) => s + (live.get(g)?.tables_waiting || 0), 0);
+             return (
+-              <Link key={h.code} to={h.route || GAME_ROUTE[games[0]]} onClick={() => sfx.card()} className={i === 0 || (i === openHalls.length - 1 && openHalls.length % 2 === 0) ? "col-span-2" : ""}>
+-                <div className={`relative rounded-3xl overflow-hidden g-rise g-press g-sheen group ${i === 0 ? "h-44" : "h-36"}`} style={{ animationDelay: `${i * 0.05}s`, border: `1px solid ${h.accent}66`, boxShadow: `0 12px 30px rgba(0,0,0,0.5), 0 0 24px ${h.accent}22` }}>
++              <Link key={h.code} to={h.route || GAME_ROUTE[games[0]]} onClick={() => sfx.card()} className={i === 0 || (i === openHalls.length - 1 && openHalls.length % 2 === 0) ? (i === 0 ? "col-span-2 lg:col-span-3" : "col-span-2 lg:col-span-1") : ""}>
++                <div className={`relative rounded-3xl overflow-hidden g-rise g-press g-sheen group ${i === 0 ? "h-44 lg:h-[clamp(220px,30vh,460px)]" : "h-36 lg:h-[clamp(170px,21vh,310px)]"}`} style={{ animationDelay: `${i * 0.05}s`, border: `1px solid ${h.accent}66`, boxShadow: `0 12px 30px rgba(0,0,0,0.5), 0 0 24px ${h.accent}22` }}>
+                   <img src={h.cover} alt="" className="absolute inset-0 w-full h-full object-cover transition-transform duration-[1.2s] ease-out group-hover:scale-[1.06] g-breathe" loading={i < 2 ? "eager" : "lazy"} />
+                   {i === 0 && <div className="g-lightsweep" />}
+                   <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(0,0,0,0) 25%, rgba(0,0,0,0.9))" }} />
+diff --git a/src/routes/games.lab.tsx b/src/routes/games.lab.tsx
+index 6974b47..74b626e 100644
+--- a/src/routes/games.lab.tsx
++++ b/src/routes/games.lab.tsx
+@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
+ import { hasWebGL, level3d } from "@/games/three/support";
+ import { quality } from "@/games/ui/fx";
+ 
++const Arena = lazy(() => import("@/games/three/CardTable3D"));
+ const ItemViewer = lazy(() => import("@/games/three/ItemViewer"));
+ 
+ export const Route = createFileRoute("/games/lab")({
+@@ -14,19 +15,26 @@ export const Route = createFileRoute("/games/lab")({
+ /** Служебная страница приёмки: одна 3D-сцена во весь экран + замер FPS и уровня графики. */
+ function Lab() {
+   const { kind, code } = Route.useSearch();
++  const [round, setRound] = useState(0);
+   const [info, setInfo] = useState("…");
+   useEffect(() => {
+     const t = setInterval(() => {
+       const f = (window as unknown as { __g24fps?: number[] }).__g24fps || [];
+-      setInfo(`WebGL: ${hasWebGL() ? "да" : "нет"} · качество: ${quality()} · 3D: ${level3d()} · FPS: ${f.slice(-5).join(", ") || "—"}`);
++      const tier = document.querySelector("[data-graphics-tier]")?.getAttribute("data-graphics-tier") ?? level3d();
++      setInfo(`WebGL2: ${hasWebGL() ? "да" : "нет"} · качество: ${quality()} · 3D: ${tier} · FPS: ${f.slice(-5).join(", ") || "—"}`);
+     }, 1000);
+     return () => clearInterval(t);
+   }, []);
+   return (
+-    <div className="max-w-xl mx-auto px-3 pt-4">
+-      <div className="h-[70vh] rounded-3xl overflow-hidden" style={{ background: "radial-gradient(ellipse at 50% 40%, #1d1810, #050403 80%)" }}>
++    <div className="max-w-screen-2xl mx-auto px-4 pt-4">
++      <div className="flex items-center flex-wrap gap-4 mb-4 text-amber-100">
++        <h1 className="font-oswald text-xl tracking-widest mr-auto">GRAPHICS LAB</h1>
++        <a href="?kind=arena">Стол</a><a href="?kind=crown">Корона</a>
++        {kind === "arena" && <button className="px-5 py-3 rounded-xl bg-amber-200 text-black" onClick={() => setRound(r => r + 1)}>Раздать карты</button>}
++      </div>
++      <div className="relative h-[70vh] rounded-3xl overflow-hidden" style={{ background: "radial-gradient(ellipse at 50% 40%, #1d1810, #050403 80%)" }}>
+         <Suspense fallback={<p className="text-white/50 p-6">Загрузка 3D…</p>}>
+-          <ItemViewer kind={kind as never} code={code} fallback={<p className="text-white/60 p-6">3D недоступно на этом устройстве — показан облегчённый вариант</p>} />
++          {kind === "arena" ? <Arena coll="classic" deckColl="classic" deck={22} trump="AH" discard={6} seats={2} me={0} dealKey={String(round)} fallback={<p className="p-6">Сцена 3D недоступна</p>} /> : <ItemViewer kind={kind as never} code={code} fallback={<p className="text-white/60 p-6">3D недоступно на этом устройстве — показан облегчённый вариант</p>} />}
+         </Suspense>
+       </div>
+       <p id="lab-info" className="font-roboto text-[12px] text-white/70 mt-3">{info}</p>
+diff --git a/src/routes/games.table.$id.tsx b/src/routes/games.table.$id.tsx
+index c03b35a..48067e9 100644
+--- a/src/routes/games.table.$id.tsx
++++ b/src/routes/games.table.$id.tsx
+@@ -86,7 +86,7 @@ function TablePage() {
+   };
+ 
+   return (
+-    <div className={`min-h-[100dvh] h-[100dvh] flex flex-col ${tcoll && t.game !== "billiard" ? "" : felt} relative overflow-hidden`} style={tcoll && t.game !== "billiard" ? { background: `radial-gradient(ellipse at 50% 42%, ${tcoll.pal[0]}aa, ${tcoll.pal[0]} 70%)` } : undefined}>
++    <div className={`min-h-[100dvh] h-[100dvh] flex flex-col ${tcoll && t.game !== "billiard" ? "" : felt} relative overflow-hidden`} style={t.game === "durak" && !tcoll && !me.equipped?.table ? { background: "linear-gradient(#050808b8,#040706cb 38%,#020505fa 72%), url(/games/club-h.webp) center/cover" } : tcoll && t.game !== "billiard" ? { background: `radial-gradient(ellipse at 50% 42%, ${tcoll.pal[0]}aa, ${tcoll.pal[0]} 70%)` } : undefined}>
+       {tcoll && t.game !== "billiard" && <><img src={tcoll.table} alt="" className="absolute inset-0 w-full h-full object-cover opacity-45 pointer-events-none" /><div className="absolute inset-0 pointer-events-none" style={{ background: `radial-gradient(ellipse at 50% 45%, transparent 20%, ${tcoll.pal[0]}ee 85%)` }} /></>}
+       <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(0,0,0,0.6))" }} />
+       <Bar title={title} onBack={leave} right={
+@@ -99,7 +99,7 @@ function TablePage() {
+         </div>
+       } />
+ 
+-      <div className="relative flex-1 flex flex-col min-h-0 max-w-3xl w-full mx-auto">
++      <div className={`relative flex-1 flex flex-col min-h-0 w-full mx-auto ${t.game === "durak" ? "max-w-screen-2xl" : "max-w-3xl"}`}>
+         {t.status === "waiting" && (
+           <div className="flex-1 flex flex-col items-center justify-center px-4 gap-4">
+             <p className="font-oswald text-xl g-gold-text">Ждём игроков {t.seats.length}/{t.max_players}</p>
+diff --git a/tests/games/defense.mjs b/tests/games/defense.mjs
+new file mode 100644
+index 0000000..584de65
+--- /dev/null
++++ b/tests/games/defense.mjs
+@@ -0,0 +1,160 @@
++import { preview } from "vite";
++import assert from "node:assert/strict";
++import { resolve } from "node:path";
++import { pathToFileURL } from "node:url";
++// Run after vite build with playwright-core installed and Edge available.
++const { chromium } = await import(
++  process.env.PW_CORE
++    ? pathToFileURL(resolve(process.env.PW_CORE)).href
++    : "playwright-core"
++);
++const server = await preview({
++  preview: { host: "127.0.0.1", port: 4312, strictPort: true },
++});
++const b = await chromium.launch({ channel: "msedge" });
++try {
++  const p = await b.newPage({ serviceWorkers: "block" });
++  const errors = [];
++  p.on("pageerror", (e) => errors.push(e.message));
++  const moves = [];
++  await p.route("**/*", (r) => {
++    const u = new URL(r.request().url());
++    if (u.searchParams.get("action") === "move") {
++      moves.push(r.request().postDataJSON().data);
++      return r.fulfill({ json: { ok: true } });
++    }
++    if (u.searchParams.get("action") === "table_poll") {
++      const seats = [
++        { pid: 1, i: 0, name: "Тест", cards: 6, defender: true },
++        {
++          pid: 2,
++          i: 1,
++          bot: true,
++          name: "Александр",
++          avatar: "/games/bots/0.webp",
++          cards: 6,
++          attacker: true,
++        },
++      ];
++      const hand = ["6S", "8D", "10H", "11C", "13S", "14D"];
++      return r.fulfill({
++        json: {
++          ok: true,
++          id: 1,
++          seats,
++          version: 1,
++          game: "durak",
++          status: "playing",
++          server_time: Date.now() / 1000,
++          turn_seconds: 45,
++          events: [],
++          messages: [],
++          reactions: [],
++          rules: {},
++          state: {
++            me: 0,
++            log: [],
++            seats,
++            hand,
++            table: [
++              { a: "7S", d: "8S" },
++              { a: "7D", d: null },
++              { a: "7C", d: null },
++            ],
++            trump: "H",
++            trump_card: "14H",
++            deck: 22,
++            deck_size: 36,
++            discard: 2,
++            phase: "attack",
++            waiting: [0],
++            deadline: Date.now() / 1000 + 40,
++            allowed: { attack: [], transfer: [], defend: { "10H": [1, 2] } },
++          },
++        },
++      });
++    }
++    if (u.searchParams.has("action"))
++      return r.fulfill({
++        json: {
++          ok: true,
++          token: "preview",
++          me: {
++            name: "Тестовый профиль",
++            tier: "free",
++            coins: 0,
++            level: { name: "Новичок", from: 0, to: 50, xp: 0 },
++          },
++          news: [],
++          online: 0,
++          games: [
++            "durak",
++            "holdem",
++            "checkers",
++            "billiard",
++            "pyramid",
++            "empire",
++          ].map((code) => ({ code })),
++        },
++      });
++    return u.hostname === "127.0.0.1" ? r.continue() : r.abort();
++  });
++  await p.addInitScript(() => sessionStorage.setItem("g24_entered", "1"));
++
++  await p.goto("http://127.0.0.1:4312/games/table/1");
++  await p.waitForTimeout(2600);
++  console.log(
++    await p.evaluate(() => {
++      let gl = document
++        .querySelector(".relative canvas[data-engine]")
++        ?.getContext("webgl2");
++      return gl?.getParameter(
++        gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ||
++          gl.RENDERER,
++      );
++    }),
++  );
++
++  p.setDefaultTimeout(2800);
++  for (const [width, height] of [
++    [1280, 720],
++    [390, 844],
++  ]) {
++    await p.setViewportSize({ width, height });
++    await p.waitForTimeout(600);
++    const hand = p.locator('[data-hand="10H"]'),
++      target = p.locator('button[data-pair="2"]');
++    await hand.click({ position: { x: 16, y: 24 } });
++    await p.waitForTimeout(350);
++    console.log(
++      "target",
++      width,
++      await target.boundingBox(),
++      await target.getAttribute("aria-disabled"),
++    );
++    assert.equal(await target.getAttribute("aria-disabled"), "false");
++    if (process.env.SHOTS)
++      await p.screenshot({
++        path: resolve(process.env.SHOTS, "defense-" + width + ".png"),
++      });
++    await target.click();
++    await p.waitForTimeout(450);
++    const a = await hand.boundingBox(),
++      b = await p.locator('button[data-pair="1"]').boundingBox();
++    await p.mouse.move(a.x + 14, a.y + 24);
++    await p.mouse.down();
++    await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 10 });
++    await p.mouse.up();
++    await p.waitForTimeout(450);
++    assert.deepEqual(moves.splice(0), [
++      { card: "10H", target: 2 },
++      { card: "10H", target: 1 },
++    ]);
++    console.log("PASS", width, "click target 2, drag target 1");
++  }
++  assert.deepEqual(errors, []);
++  console.log("fps", await p.evaluate(() => window.__g24fps));
++} finally {
++  await b.close();
++  await server.close();
++}
+diff --git a/tests/games/quality.mjs b/tests/games/quality.mjs
+new file mode 100644
+index 0000000..4dc31a8
+--- /dev/null
++++ b/tests/games/quality.mjs
+@@ -0,0 +1,15 @@
++import {test} from 'node:test';
++import assert from 'node:assert/strict';
++import {sample} from '../../src/games/three/performance.ts';
++
++test('high quality degrades in two steps', () => {
++  let state = {tier:'full', slow:0};
++  for(let i=1;i<=8;i++){
++    state = sample(state.tier,state.slow,17);
++    assert.equal(state.tier,i<4?'full':i<8?'lite':'off');
++  }
++});
++test('recovery resets the low frame counter', () => {
++  assert.deepEqual(sample('full',3,24),{tier:'full',slow:0});
++  assert.deepEqual(sample('lite',3,60),{tier:'lite',slow:0});
++});
