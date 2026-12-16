@@ -2,7 +2,6 @@ import json
 import os
 import secrets
 import hashlib
-import time
 from datetime import datetime, timedelta
 
 import psycopg2
@@ -15,10 +14,7 @@ HEADERS = {
 }
 SCHEMA = 't_p31606708_tech_buying_service'
 
-# Кэш токенов в памяти — экономит ~80% вызовов к БД при частых проверках
-# { token -> (employee_dict, expires_at_monotonic) }
-_TOKEN_CACHE: dict = {}
-_TOKEN_CACHE_TTL = 60  # секунд
+# Проверяем актуальность сессии непосредственно в БД.
 
 
 def get_conn():
@@ -33,23 +29,17 @@ def hash_pin(pin: str) -> str:
     return hashlib.sha256(('pin:' + pin).encode()).hexdigest()
 
 
-OWNER_REQUIRED_PIN = '231189'
+OWNER_REQUIRED_PIN = os.environ.get('OWNER_REQUIRED_PIN', '')
 
 
 def get_employee_by_token(token: str):
     if not token:
         return None
-    now = time.monotonic()
-    cached = _TOKEN_CACHE.get(token)
-    if cached and cached[1] > now:
-        return cached[0]
     conn = get_conn(); cur = conn.cursor()
-    cur.execute(f"SELECT id, full_name, login, role, avatar_url, email, phone FROM {SCHEMA}.employees WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true", (token,))
+    cur.execute(f"SELECT id, full_name, login, role, avatar_url, email, phone FROM {SCHEMA}.employees WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending IS NOT TRUE", (token,))
     row = cur.fetchone(); cur.close(); conn.close()
     emp = {'id': row[0], 'full_name': row[1], 'login': row[2], 'role': row[3],
            'avatar_url': row[4], 'email': row[5], 'phone': row[6]} if row else None
-    if emp:
-        _TOKEN_CACHE[token] = (emp, now + _TOKEN_CACHE_TTL)
     return emp
 
 
@@ -69,7 +59,7 @@ def handler(event: dict, context) -> dict:
     emp_token = headers_in.get('x-employee-token', '').strip()
 
     # GET /profile
-    if method == 'GET' and params.get('action') != 'list':
+    if method == 'GET' and params.get('action') in (None, '', 'profile'):
         if not emp_token:
             return _err(401, 'Требуется токен')
         emp = get_employee_by_token(emp_token)
@@ -130,7 +120,7 @@ def handler(event: dict, context) -> dict:
     if method == 'POST' and body.get('action') == 'reset_password':
         admin_secret = os.environ.get('ADMIN_TOKEN', '')
         provided = body.get('admin_token', '').strip()
-        if not provided or provided != admin_secret:
+        if not admin_secret or not provided or not secrets.compare_digest(provided, admin_secret):
             return _err(403, 'Нет доступа')
         login_val = body.get('login', '').strip()
         new_pw = body.get('password', '').strip()
@@ -158,10 +148,8 @@ def handler(event: dict, context) -> dict:
         if not row:
             cur.close(); conn.close(); return _err(401, 'Неверный логин или пароль')
         emp_id, full_name, role, stored_hash, pin_hash, pin_locked_until = row
-        # CHANGE_ME — пароль ещё не установлен, фиксируем введённый
         if stored_hash == 'CHANGE_ME':
-            cur.execute(f"UPDATE {SCHEMA}.employees SET password_hash=%s WHERE id=%s", (pw_hash, emp_id))
-            stored_hash = pw_hash
+            cur.close(); conn.close(); return _err(403, 'Требуется установка пароля администратором')
         if stored_hash != pw_hash:
             cur.close(); conn.close(); return _err(401, 'Неверный логин или пароль')
 
@@ -178,7 +166,7 @@ def handler(event: dict, context) -> dict:
             (ticket, ticket_exp, emp_id),
         )
         conn.commit(); cur.close(); conn.close()
-        # Если PIN не задан — сотруднику предложим создать его (владельцу — обязан быть 231189)
+        # PIN владельца задаётся через защищённую конфигурацию.
         return _ok({
             'stage': 'pin',
             'pin_ticket': ticket,
@@ -212,6 +200,8 @@ def handler(event: dict, context) -> dict:
             cur.close(); conn.close()
             return _err(423, 'PIN временно заблокирован, попробуйте позже')
 
+        if role == 'owner' and (not OWNER_REQUIRED_PIN.isdigit() or not 6 <= len(OWNER_REQUIRED_PIN) <= 8):
+            cur.close(); conn.close(); return _err(503, 'Требуется настройка PIN владельца')
         new_pin_hash = hash_pin(pin)
 
         # Создание PIN при первом входе
@@ -346,7 +336,7 @@ def handler(event: dict, context) -> dict:
         new_pin = (body.get('new_pin') or '').strip()
         if not new_pin.isdigit() or not (4 <= len(new_pin) <= 8):
             return _err(400, 'Новый PIN должен быть 4–8 цифр')
-        # Владелец обязан иметь PIN 231189
+        # PIN владельца задаётся через защищённую конфигурацию.
         if emp['role'] == 'owner' and new_pin != OWNER_REQUIRED_PIN:
             return _err(400, 'PIN владельца зафиксирован системой')
         conn = get_conn(); cur = conn.cursor()
@@ -539,7 +529,7 @@ def handler(event: dict, context) -> dict:
         conn = get_conn(); cur = conn.cursor()
         cur.execute(
             f"SELECT id, pin_hash FROM {SCHEMA}.employees "
-            f"WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true",
+            f"WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending IS NOT TRUE",
             (emp_token,)
         )
         row = cur.fetchone()
