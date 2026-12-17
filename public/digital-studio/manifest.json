@@ -1,0 +1,109 @@
+{
+  "version": "studio-01",
+  "date_checked": "2026-12-17",
+  "artwork": "Official Apple regional digital artwork used for demonstration; commercial use requires appropriate rights. Not physical packaging and not verified supplier SKU.",
+  "collection": "collection-animated.glb",
+  "desktop": "hero-desktop.webp",
+  "mobile": "hero-mobile.webp",
+  "regions": [
+    {
+      "name": "ОАЭ",
+      "currency": "AED",
+      "nominals": [
+        "50",
+        "100",
+        "500"
+      ],
+      "art": "giftcard-email-fogcamo-select-2021",
+      "source_page": "https://www.apple.com/ae/shop/buy-giftcard/giftcard",
+      "source_image": "https://store.storeimages.cdn-apple.com/1/as-images.apple.com/is/giftcard-email-fogcamo-select-2021?wid=1625&hei=2000&fmt=jpeg&qlt=90&.v=NkpyVGlBL1F4SW5kVVRaTzNKQ2Fzd2pHY3VwbEVqZmJFeUt3RVJuOHNYb3dRWHRrQlhIMlcyNzJibkYvQVkzMDBYemx6OG54OWo5UHY5SlJ6WHRVczFuMEc2QWhPZS80UXdERTBaUHVBb3BVN2ladXNpYWlDMHc4QnhoelI1cis",
+      "model": "card-ae.glb",
+      "region": "AE",
+      "thumbnail": "card-ae.webp"
+    },
+    {
+      "name": "Саудовская Аравия",
+      "currency": "SAR",
+      "nominals": [
+        "75",
+        "100",
+        "200",
+        "300",
+        "400"
+      ],
+      "art": "giftcard-email-convo-select-2021",
+      "source_page": "https://www.apple.com/sa-en/shop/buy-giftcard/giftcard",
+      "source_image": "https://store.storeimages.cdn-apple.com/1/as-images.apple.com/is/giftcard-email-convo-select-2021?wid=813&hei=1000&fmt=jpeg&qlt=90&.v=YWVPR3RkYWJrSW03SkwrQWs0NUVld3VVNVcvU0ozM09pdHhLL2xUK0Ztc01YRDJHbDFkbW5UU3ZZSjAya3RYQS85S3R4M0M3WGhIQVNOK3lBdUI5K2ZrSVQ0cUIzcE5OR1NodkJjSmhJaVRwZVdCUWhQVHpHaDZZZTBIbmhwTUw",
+      "model": "card-sa.glb",
+      "region": "SA",
+      "thumbnail": "card-sa.webp"
+    },
+    {
+      "name": "Бельгия",
+      "currency": "EUR",
+      "nominals": [
+        "5",
+        "10",
+        "25",
+        "50",
+        "100"
+      ],
+      "art": "giftcard-email-holiday-orange-select-202611",
+      "source_page": "https://www.apple.com/be-fr/shop/buy-giftcard/giftcard",
+      "source_image": "https://store.storeimages.cdn-apple.com/1/as-images.apple.com/is/giftcard-email-holiday-orange-select-202611?wid=1508&hei=1809&fmt=jpeg&qlt=90&.v=bnRkQzVDQlo4Ry83cy8vSnhBc2Q0VmJiajdnaVc0bU1kUC9MSStGRVVOOE9Ga2NBaHlGMmJWWUxKTWplR3pIcjIwQWVSYlMzdkhMMnhJd2c5ZEZLZ2JrNkxqcEdrM2x6OUZ3Z2JnTllhUU5UNnBDZVlwaUczbFhpazR0dXg3bEU",
+      "model": "card-be.glb",
+      "region": "BE",
+      "thumbnail": "card-be.webp"
+    },
+    {
+      "name": "Австрия",
+      "currency": "EUR",
+      "nominals": [
+        "5",
+        "10",
+        "25",
+        "50",
+        "100"
+      ],
+      "art": "giftcard-email-holiday-red-select-202611",
+      "source_page": "https://www.apple.com/at/shop/buy-giftcard/giftcard",
+      "source_image": "https://store.storeimages.cdn-apple.com/1/as-images.apple.com/is/giftcard-email-holiday-red-select-202611?wid=1508&hei=1809&fmt=jpeg&qlt=90&.v=bnRkQzVDQlo4Ry83cy8vSnhBc2Q0VU5aMjg5SSs2VzdmOTF6RVZTY0ZMYWRkWThJVzVTVDBrdXprb1BXQVpETksrelNsa1VmNHRTblU1RHVuQ1hXTVlKWlgzZzdyUXEzcGE2bUxYbWVvdHBMcWV0NWpjRmpWL2xwS0FoWDlBR3c",
+      "model": "card-at.glb",
+      "region": "AT",
+      "thumbnail": "card-at.webp"
+    },
+    {
+      "name": "Финляндия",
+      "currency": "EUR",
+      "nominals": [
+        "10",
+        "25",
+        "50",
+        "100"
+      ],
+      "art": "giftcard-email-holiday-blue-select-202611",
+      "source_page": "https://www.apple.com/fi/shop/buy-giftcard/giftcard",
+      "source_image": "https://store.storeimages.cdn-apple.com/1/as-images.apple.com/is/giftcard-email-holiday-blue-select-202611?wid=1508&hei=1809&fmt=jpeg&qlt=90&.v=bnRkQzVDQlo4Ry83cy8vSnhBc2Q0Y2wzcXJ4SWNnaG9NYVh3bSt3SXFCc3ptODMxeG5uY1V0ZnpsUzNPMTlVYmwvalcwZHp0djNyV3FlT0VjcWJGSWdYUldRZVYxMHFkRFZrQVZuaWMwSkMwcXlOT0dtazdEVmFGWG1hbXAwUFQ",
+      "model": "card-fi.glb",
+      "region": "FI",
+      "thumbnail": "card-fi.webp"
+    },
+    {
+      "name": "Канада",
+      "currency": "CAD",
+      "nominals": [
+        "5",
+        "10",
+        "25",
+        "50",
+        "100"
+      ],
+      "art": "giftcard-email-melted-select-2021",
+      "source_page": "https://www.apple.com/ca/shop/buy-giftcard/giftcard",
+      "source_image": "https://store.storeimages.cdn-apple.com/1/as-images.apple.com/is/giftcard-email-melted-select-2021?wid=1625&hei=2000&fmt=jpeg&qlt=90&.v=cmFiSThEbmZYZWVpRG00T0ExbSszU3A4MlMxaGc1aS9hTndmYXZ0SnpUL0kvcW8wb2FZdEJIelZVblN2U1dZdm54cStVNU5BQmhzbkxYRGxDWUc3R2FGRjNPblFGcE1MYWxxOXVYQTBhSG9rS012N2hSWExWbVRZOWV1QmR6bmY",
+      "model": "card-ca.glb",
+      "region": "CA",
+      "thumbnail": "card-ca.webp"
+    }
+  ]
+}
