@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Скупка24 DIGITAL — предпросмотр</title>
+<link rel="stylesheet" href="../../src/components/digital-redesign/digital-showcase.css">
+<style>
+body{margin:0;background:#100f12;color:#f7f5f0;font:14px system-ui}.demo-bar{max-width:1280px;padding:14px 24px 0;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px}.demo-brand{font-size:21px;font-weight:800;letter-spacing:-.05em;color:#ffdf9a}.demo-label{color:#c3b9c9;font-size:12px;text-align:right}dialog{border:1px solid #d5ab6745;border-radius:20px;background:#1f1b22;color:#fff;padding:22px;width:min(420px,90vw);box-shadow:0 20px 60px #0008}dialog::backdrop{background:#0009}dialog h2{margin-top:0}dialog button{background:#f9d699;border:0;border-radius:10px;padding:10px 20px;color:#1c140a;font-weight:700;cursor:pointer}@media(max-width:700px){.demo-bar{padding:10px 14px 0}.demo-brand{font-size:18px}}
+</style></head>
+<body><header class="demo-bar"><span class="demo-brand">Скупка<span style="color:#fff">24</span> DIGITAL</span><span class="demo-label">Предпросмотр · без оплаты</span></header>
+<main id="catalog"></main>
+<dialog id="demo-dialog"><h2 id="modal-title"></h2><p id="modal-message"></p><form method="dialog"><button>Закрыть</button></form></dialog>
+<script type="module">
+import {mountDigitalShowcase} from "../../src/components/digital-redesign/digital-showcase.js";
+const rows=[
+  ["AE","ОАЭ","AED",50,1549,false],["AE","ОАЭ","AED",100,2999,true],["AE","ОАЭ","AED",500,13849,false],
+  ["SA","Саудовская Аравия","SAR",75,2149,false],["SA","Саудовская Аравия","SAR",100,2899,true],["SA","Саудовская Аравия","SAR",200,5599,false],["SA","Саудовская Аравия","SAR",300,8449,false],["SA","Саудовская Аравия","SAR",400,10849,false],
+  ["BE","Бельгия","EUR",5,649,false],["BE","Бельгия","EUR",10,1249,false],["BE","Бельгия","EUR",25,2949,true],["BE","Бельгия","EUR",50,5749,false],["BE","Бельгия","EUR",100,10999,false],
+  ["AT","Австрия","EUR",5,649,false],["CA","Канада","CAD",10,849,true]
+];
+const products=rows.map(([regionCode,regionName,currencyCode,nominal,priceRub,popular])=>({id:regionCode+nominal,regionCode,regionName,currencyCode,nominalLabel:nominal+" "+(currencyCode==="EUR"?"€":currencyCode),priceRub,popular,title:"App Store · цифровой код",available:true}));
+const dialog=document.querySelector("#demo-dialog");
+function show(title,message){document.querySelector("#modal-title").textContent=title;document.querySelector("#modal-message").textContent=message;dialog.showModal();}
+const props={products, heroImage:"../../public/digital/app-store-hero.webp",heroImageSmall:"../../public/digital/app-store-hero-small.webp",
+onBuy:p=>{window.lastSelected=p;show(p.regionName+" · "+p.nominalLabel,"Предпросмотр интерфейса. Оплата отключена; на рабочем сайте откроется существующая форма покупки.");},
+onCabinet:()=>show("Личный кабинет","На рабочем сайте откроется существующий личный кабинет.")};
+window.previewProps=props;
+window.previewInstance=mountDigitalShowcase(document.querySelector("#catalog"),props);
+</script></body></html>

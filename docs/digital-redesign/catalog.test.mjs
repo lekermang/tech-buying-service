@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {catalogRegions,filterProducts} from "../../src/components/digital-redesign/digital-showcase.js";
+const a={id:1,regionCode:"AE",regionName:"ОАЭ",nominalLabel:"100 AED",priceRub:2999};
+const b={id:2,regionCode:"CA",regionName:"Канада",nominalLabel:"10 CAD",priceRub:849};
+const c={id:3,regionCode:"CA",regionName:"Канада",nominalLabel:"25 CAD",priceRub:2149,available:false};
+const d={id:4,regionCode:"CA",regionName:"Канада",nominalLabel:"50 CAD",priceRub:null};
+const all=[a,b,c,d];
+assert.deepEqual(filterProducts(all,{region:"CA"}),[b,c,d]);
+assert.deepEqual(filterProducts(all,{query:"КАНАДА 25"}),[c]);
+assert.deepEqual(filterProducts(all,{query:"оаэ AED"}),[a]);
+assert.deepEqual(filterProducts(all,{sort:"low"}),[b,c,a,d]);
+assert.deepEqual(filterProducts(all,{sort:"high"}),[a,c,b,d]);
+assert.deepEqual(filterProducts(all,{query:"nonexistent"}),[]);
+assert.equal(catalogRegions(all).find(x=>x.code==="CA").min,849);
+assert.equal(catalogRegions([c,d])[0].min,Infinity);
+assert.equal(filterProducts(all,{query:"Канада 10"})[0],b);
+assert.deepEqual(all,[a,b,c,d]);
+console.log("10 catalog assertions passed");
