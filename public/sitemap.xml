@@ -725,4 +725,8 @@
     <priority>0.70</priority>
   </url>
 
+  <url><loc>https://skypka24.com/unlock/activation</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://skypka24.com/unlock/operator</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://skypka24.com/unlock/diagnostics</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://skypka24.com/unlock/software</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
 </urlset>

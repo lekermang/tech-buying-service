@@ -1,48 +1,11 @@
-{
-  "tests": [
-    {
-      "name": "OPTIONS preflight",
-      "method": "OPTIONS",
-      "path": "/",
-      "expectedStatus": 200
-    },
-    {
-      "name": "getServices — публичный каталог",
-      "method": "GET",
-      "path": "/?action=getServices",
-      "expectedStatus": 200
-    },
-    {
-      "name": "getBalance без токена — 401",
-      "method": "GET",
-      "path": "/?action=getBalance",
-      "expectedStatus": 401
-    },
-    {
-      "name": "myOrders без токена — 401",
-      "method": "GET",
-      "path": "/?action=myOrders",
-      "expectedStatus": 401
-    },
-    {
-      "name": "createOrder без токена — 401",
-      "method": "POST",
-      "path": "/",
-      "body": { "action": "createOrder", "serviceid": "1", "imei": "123456789012345" },
-      "expectedStatus": 401
-    },
-    {
-      "name": "getMarkup — публичное",
-      "method": "GET",
-      "path": "/?action=getMarkup",
-      "expectedStatus": 200
-    },
-    {
-      "name": "syncServices без токена — 403",
-      "method": "POST",
-      "path": "/",
-      "body": { "action": "syncServices" },
-      "expectedStatus": 403
-    }
-  ]
-}
+{"tests":[
+  {"name":"OPTIONS","method":"OPTIONS","path":"/","expectedStatus":200},
+  {"name":"Public launch state","method":"GET","path":"/?action=publicStatus","expectedStatus":200},
+  {"name":"Public catalog","method":"GET","path":"/?action=catalog","expectedStatus":200},
+  {"name":"Reject legacy order","method":"POST","path":"/","body":{"action":"createOrder"},"expectedStatus":403},
+  {"name":"Reject self-credit","method":"POST","path":"/","body":{"action":"addTransaction","amount":100},"expectedStatus":403},
+  {"name":"Reject public supplier balance","method":"GET","path":"/?action=getBalance","expectedStatus":403},
+  {"name":"Reject public supplier orders","method":"GET","path":"/?action=getOrderList","expectedStatus":403},
+  {"name":"Reject unauthenticated sync","method":"POST","path":"/","body":{"action":"syncServices"},"expectedStatus":403},
+  {"name":"Reject unauthenticated admin view","method":"POST","path":"/","body":{"action":"adminOverview"},"expectedStatus":403}
+]}
