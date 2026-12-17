@@ -155,7 +155,7 @@ export function StaffMainLayout({
     ...(isOwnerOrAdmin ? [{ k: "gold"      as Tab, l: "Золото",      icon: "Gem",          tip: "Учёт ювелирных изделий: приём, оценка, остатки, история по пробам." }] : []),
     ...(isOwnerOrAdmin ? [{ k: "employees" as Tab, l: "Сотрудники",  icon: "UserCog",      tip: "Управление командой: роли, доступы, графики работы, KPI сотрудников." }] : []),
     ...(isOwner ? [{ k: "functions" as Tab, l: "Функции",   icon: "Cpu",          tip: "Мониторинг и оптимизация потребления облачных функций — нагрузка и стоимость." }] : []),
-    ...(isOwner ? [{ k: "unlock"    as Tab, l: "Unlock",    icon: "Unlock",       tip: "Управление кабинетом разблокировки: наценки, заказы, выплаты, финансы." }] : []),
+    ...(isOwner ? [{ k: "unlock"    as Tab, l: "Активация", icon: "Unlock",       tip: "Активация и разблокировка: подключение, каталог, цены и заявки." }] : []),
     ...(isOwner ? [{ k: "promo"     as Tab, l: "Акции",     icon: "Megaphone",    tip: "Создание акций, страниц для клиентов и сбор заявок." }] : []),
     ...(isOwnerOrAdmin ? [{ k: "growth" as Tab, l: "Развитие", icon: "Rocket",       tip: "План развития: берите задачу в работу и отмечайте, когда готово." }] : []),
   ];

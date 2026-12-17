@@ -1,3 +1,4 @@
+import { useUnlockAvailability } from "@/lib/unlockV1";
 import { useState, useEffect } from "react";
 import GoldTicker from "./header/GoldTicker";
 import MainNav, { type NavLink } from "./header/MainNav";
@@ -37,6 +38,8 @@ const PROBES: Probe[] = [
 ];
 
 const Header = ({ scrollTo, goldOpen = false }: HeaderProps) => {
+  const unlockAvailable = useUnlockAvailability();
+  const navLinks = unlockAvailable ? [...NAV_LINKS,{label:"Активация и разблокировка",href:"/unlock"}] : NAV_LINKS;
   const [menuOpen, setMenuOpen] = useState(false);
   const [goldPrice, setGoldPrice] = useState<{ buy: number; buy_usd?: number; xau_usd?: number; usd_rub?: number; date: string } | null>(null);
   const [goldHistory, setGoldHistory] = useState<{ date: string; price: number }[]>([]);
@@ -96,6 +99,7 @@ const Header = ({ scrollTo, goldOpen = false }: HeaderProps) => {
   }, []);
 
   const handleNav = (href: string) => {
+    if (href.startsWith("/")) { window.location.assign(href); setMenuOpen(false); return; }
     scrollTo(href);
     setMenuOpen(false);
   };
@@ -227,7 +231,7 @@ const Header = ({ scrollTo, goldOpen = false }: HeaderProps) => {
 
         {/* ══════════ ROW 2: MAIN NAV ══════════ */}
         <MainNav
-          navLinks={NAV_LINKS}
+          navLinks={navLinks}
           menuOpen={menuOpen}
           onToggleMenu={() => setMenuOpen(!menuOpen)}
           onNav={handleNav}
@@ -243,7 +247,7 @@ const Header = ({ scrollTo, goldOpen = false }: HeaderProps) => {
       {/* ── Мобильное меню (вне контейнера, поверх всего) ── */}
       <MobileMenu
         open={menuOpen}
-        navLinks={NAV_LINKS}
+        navLinks={navLinks}
         onNav={handleNav}
         onPayClick={() => setPayOpen(true)}
       />

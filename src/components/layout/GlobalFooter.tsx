@@ -18,6 +18,7 @@ const NAV = [
     title: "Ремонт телефонов",
     links: [
       { to: "/repair", label: "Все услуги ремонта" },
+      { to: "/unlock", label: "Активация и разблокировка" },
       { to: "/remont-iphone-kaluga", label: "Ремонт iPhone" },
       { to: "/remont-samsung-kaluga", label: "Ремонт Samsung" },
       { to: "/remont-xiaomi-kaluga", label: "Ремонт Xiaomi" },

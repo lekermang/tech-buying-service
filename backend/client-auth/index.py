@@ -175,9 +175,10 @@ def handler(event: dict, context) -> dict:
         return _reset_password(body)
     if action == 'change_password':
         return _change_password(event, body)
-    # Сброс пароля без SMTP — возвращает reset_token напрямую (для /unlock)
+    # Compatibility route: send verified email reset link.
     if action == 'request_reset_direct':
-        return _request_reset_direct(body)
+        # Compatibility: always require control of the registered email.
+        return _request_reset(body)
 
 
     return _err(f'unknown action: {action}')
@@ -558,40 +559,5 @@ def _register_unlock(body):
     except Exception as e:
         conn.rollback()
         return _err(f'register failed: {e}', 500)
-    finally:
-        cur.close(); conn.close()
-
-
-def _request_reset_direct(body):
-    """Сброс пароля без SMTP — возвращает reset_token напрямую.
-    Клиент вставляет новый пароль прямо в форме, без перехода по ссылке."""
-    email = (body.get('email') or '').strip().lower()
-    new_password = body.get('new_password') or ''
-    if not EMAIL_RE.match(email):
-        return _err('Введите корректный email')
-    if len(new_password) < 6:
-        return _err('Пароль не короче 6 символов')
-    conn = _connect()
-    cur = conn.cursor()
-    try:
-        cur.execute(f"SELECT id FROM {SCHEMA}.clients WHERE LOWER(email)=%s LIMIT 1", (email,))
-        row = cur.fetchone()
-        if not row:
-            return _err('Аккаунт с таким email не найден')
-        cid = row[0]
-        ph = _hash_pw(new_password)
-        new_token = secrets.token_hex(24)
-        expires = datetime.now(timezone.utc) + timedelta(days=60)
-        cur.execute(
-            f"UPDATE {SCHEMA}.clients SET password_hash=%s, password_reset_token=NULL, "
-            f"password_reset_expires=NULL, auth_token=%s, token_expires_at=%s, "
-            f"last_login_at=NOW(), updated_at=NOW() WHERE id=%s",
-            (ph, new_token, expires, cid)
-        )
-        conn.commit()
-        return _ok({'ok': True, 'token': new_token})
-    except Exception as e:
-        conn.rollback()
-        return _err(f'reset_direct failed: {e}', 500)
     finally:
         cur.close(); conn.close()
