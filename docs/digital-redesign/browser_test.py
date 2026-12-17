@@ -8,14 +8,18 @@ with sync_playwright() as p:
     page.on('pageerror',lambda e: errors.append(str(e)))
     page.goto('http://127.0.0.1:8768/docs/digital-redesign/preview.html')
     page.wait_for_selector('.sdx-grid .sdx-product')
-    assert page.locator('.sdx-grid article').count()==15
+    assert page.locator('.sdx-grid article').count()==27
     assert page.locator('.sdx-hero-image').evaluate('(img)=>img.complete && img.naturalWidth>0')
     page.screenshot(path=str(root/'desktop.png'),full_page=False)
     page.get_by_role('button',name='🇨🇦 Канада',exact=True).click()
-    assert page.locator('.sdx-grid article').count()==1
+    assert page.locator('.sdx-grid article').count()==5
     assert 'Канада' in page.locator('.sdx-catalog h2').inner_text()
-    page.locator('.sdx-grid .sdx-buy').click()
-    assert page.locator('dialog').is_visible()
+    page.locator('.sdx-grid [data-product=CA10] .sdx-buy').click()
+    assert page.locator('.sdx-dialog').is_visible()
+    assert page.get_by_role('button',name='Продолжить к покупке').is_disabled()
+    page.locator('.sdx-dialog input[type=checkbox]').check()
+    page.get_by_role('button',name='Продолжить к покупке').click()
+    assert page.locator('#demo-dialog').is_visible()
     assert page.evaluate('window.lastSelected.id')=='CA10'
     page.get_by_role('button',name='Закрыть',exact=True).click()
     page.get_by_role('button',name='Сбросить',exact=True).click()
@@ -25,7 +29,7 @@ with sync_playwright() as p:
     assert page.locator('.sdx-status').is_visible()
     page.get_by_role('button',name='Сбросить',exact=True).click()
     page.get_by_role('combobox').select_option('low')
-    assert '649' in page.locator('.sdx-grid .sdx-price').first.inner_text()
+    assert '449' in page.locator('.sdx-grid .sdx-price').first.inner_text()
     page.evaluate('window.previewInstance.update({...window.previewProps,products:[{...window.previewProps.products[0],available:false}]})')
     assert page.locator('.sdx-grid .sdx-buy').first.is_disabled()
     page.evaluate('window.previewInstance.update({...window.previewProps,error:true,onRetry:()=>{window.retried=true}})')
