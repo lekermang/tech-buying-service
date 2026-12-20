@@ -1,0 +1,12 @@
+services:
+  owner-control:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
