@@ -8,7 +8,8 @@ The trusted CRM adapter supplies canonical records and persists unique decisions
 """
 from dataclasses import dataclass
 from typing import Iterable, Literal
-from partner_policy import Evidence, Referral, Tariff, commission, referral_bonus
+from partner_policy import Evidence, Referral, Tariff, Decision, commission, referral_bonus
+from sales_policy import SaleEvidence, SaleQuote, SaleDecision, sale_reward
 
 RATE_BPS = 300  # 3.00%
 POLICY_VERSION = "direct-referral-v7"
@@ -100,9 +101,10 @@ class ContinuationDecision:
     reward_key: tuple[str, str, str, str] | None = None
 
 
-def continuation_bonus(referral: Referral, activation: Activation | None,
-                       evidence: Evidence, tariff: Tariff,
-                       source: SourceCommission) -> ContinuationDecision:
+def _continuation(referral: Referral, activation: Activation | None,
+                  partner_id: str, domain: str, operation_id: str, reversed_flag: bool,
+                  result: Decision | SaleDecision, source: SourceCommission,
+                  sales_effective_after_sequence: int | None = None) -> ContinuationDecision:
     if referral.verified_at_registration is not True or referral.campaign_approved is not True:
         return ContinuationDecision("not_eligible", 0, "unverified_or_disabled_invitation")
     if (not all(_id(x) for x in (referral.campaign_id, referral.inviter_partner_id,
@@ -112,15 +114,14 @@ def continuation_bonus(referral: Referral, activation: Activation | None,
     if source.category != "own_trade_commission":
         return ContinuationDecision("not_eligible", 0, "not_own_trade_commission")
     if (source.beneficiary_id != referral.invitee_partner_id
-            or evidence.partner_id != referral.invitee_partner_id):
+            or partner_id != referral.invitee_partner_id):
         return ContinuationDecision("not_eligible", 0, "not_direct_invitee")
     if not _id(source.ledger_id) or not _sequence(source.settlement_sequence):
         return ContinuationDecision("review", 0, "missing_canonical_ledger_order")
-    if evidence.direction not in ("apple", "other", "repair", "gold") or not _id(evidence.operation_id):
+    if domain not in ("buyback", "repair", "gold", "sale") or not _id(operation_id):
         return ContinuationDecision("review", 0, "missing_canonical_operation")
-    domain = "buyback" if evidence.direction in ("apple", "other") else evidence.direction
-    key = (referral.campaign_id, referral.invitee_partner_id, domain, evidence.operation_id)
-    if source.reversed is not False or evidence.reversed is not False:
+    key = (referral.campaign_id, referral.invitee_partner_id, domain, operation_id)
+    if source.reversed is not False or reversed_flag is not False:
         return ContinuationDecision("review", 0, "reversal_requires_reconciliation",
                                     referral.inviter_partner_id, key)
     if activation is None:
@@ -137,10 +138,17 @@ def continuation_bonus(referral: Referral, activation: Activation | None,
     if activation.active is not True:
         return ContinuationDecision("review", 0, "activation_suspended")
     if (source.settlement_sequence <= activation.third_settlement_sequence
-            or (evidence.direction in ("apple", "other")
-                and evidence.operation_id in activation.qualification_keys)):
+            or (domain == "buyback" and operation_id in activation.qualification_keys)):
         return ContinuationDecision("not_eligible", 0, "not_subsequent_trade")
-    result = commission(evidence, tariff)
+    if domain == "sale":
+        # Owner approved inclusion in V9. The trusted CRM records the launch
+        # boundary in its settlement order; no retroactive or test awards.
+        if sales_effective_after_sequence is None:
+            return ContinuationDecision("pending", 0, "sale_referral_not_launched")
+        if type(sales_effective_after_sequence) is not int or sales_effective_after_sequence < 0:
+            return ContinuationDecision("review", 0, "invalid_sale_policy_boundary")
+        if source.settlement_sequence <= sales_effective_after_sequence:
+            return ContinuationDecision("not_eligible", 0, "sale_before_policy_start")
     if result.status != "eligible":
         return ContinuationDecision(result.status, 0, result.reason)
     if source.approved is not True:
@@ -152,3 +160,32 @@ def continuation_bonus(referral: Referral, activation: Activation | None,
         return ContinuationDecision("not_eligible", 0, "below_kopeck")
     return ContinuationDecision("eligible", amount, "direct_referral_3_percent",
                                 referral.inviter_partner_id, key)
+
+
+def continuation_bonus(referral: Referral, activation: Activation | None,
+                       evidence: Evidence, tariff: Tariff,
+                       source: SourceCommission) -> ContinuationDecision:
+    domain = "buyback" if evidence.direction in ("apple", "other") else evidence.direction
+    # Sales are accepted only through the dedicated quote/payment adapter.
+    if domain == "sale":
+        return ContinuationDecision("review", 0, "use_verified_sale_reward")
+    return _continuation(referral, activation, evidence.partner_id, domain,
+                         evidence.operation_id, evidence.reversed,
+                         commission(evidence, tariff), source)
+
+
+def sale_continuation_bonus(referral: Referral, activation: Activation | None,
+                            approved_quote: SaleQuote, evidence: SaleEvidence,
+                            source: SourceCommission, *,
+                            sales_effective_after_sequence: int | None) -> ContinuationDecision:
+    """3% of the direct invitee's approved paid-and-issued sale spread.
+
+    Caller supplies immutable canonical sale evidence and approved original
+    quote, matching own commission and the owner-approved launch boundary.
+    Persist with the same stable continuation reward key and reconcile returns.
+    Existing three-buyback activations remain valid; no second starter bonus.
+    """
+    return _continuation(referral, activation, evidence.partner_id, "sale",
+                         evidence.sale_line_id, evidence.reversed,
+                         sale_reward(approved_quote, evidence), source,
+                         sales_effective_after_sequence)
