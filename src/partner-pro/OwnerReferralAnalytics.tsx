@@ -15,6 +15,8 @@ export function OwnerReferralAnalytics({ metrics, rows, onOpenManager }: {
     ["Все оплаченные сделки",String(metrics.referredPaidDeals)],
     ["Стартовые бонусы",moneyKopecks(metrics.starterBonusesKopecks)],
     ["Доплата 3%",moneyKopecks(metrics.continuationBonusesKopecks)],
+    ...(typeof metrics.saleContinuationBonusesKopecks==="number"?[["Из них бонусы с продаж",moneyKopecks(metrics.saleContinuationBonusesKopecks)]]:[]),
+    ...(typeof metrics.referredPaidSales==="number"?[["Продажи приглашённых",String(metrics.referredPaidSales)]]:[]),
     ["Всего реферальные расходы",moneyKopecks(total)],
     ["Вклад после расходов",metrics.directContributionKopecks===null?"Нет данных":moneyKopecks(metrics.directContributionKopecks)]];
   return <section className="space-y-4 rounded-2xl border border-[#3b3426] bg-[#171613] p-4 text-[#f4efe6] sm:p-6" aria-label="Аналитика рефералов">
