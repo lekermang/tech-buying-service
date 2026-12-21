@@ -93,38 +93,79 @@ export function useSLBuyFormActions(token: string, st: SLBuyFormState) {
     });
   }, [token, setCats, setBranches, setBranchId]);
 
-  // ─── Автоподстановка характеристик по названию ─────────────────────────────
+  // ─── Автоподстановка: сначала точный локальный справочник, без ИИ ─────────
   useEffect(() => {
     if (autofillTimer.current) window.clearTimeout(autofillTimer.current);
-    if (!title.trim() || title.trim().length < 3) return;
+    const name = title.trim();
+    if (name.length < 3) return;
+    let cancelled = false;
+    const controller = new AbortController();
     autofillTimer.current = window.setTimeout(async () => {
-      const r = await slApi<{ found: boolean; template?: { brand?: string; model?: string; specs_short?: string; specs_full?: string; default_storage?: string; default_color?: string } }>(
-        token, "autofill_specs", { method: "POST", body: { title } }
-      );
-      if (r.ok && r.data?.found && r.data.template) {
-        const t = r.data.template;
-        if (!brand && t.brand) setBrand(t.brand);
-        if (!model && t.model) setModel(t.model);
-        if (!specsShort && t.specs_short) setSpecsShort(t.specs_short);
-        if (!specs && t.specs_full) setSpecs(t.specs_full);
-        if (!storage && t.default_storage) {
-          setStorage(t.default_storage);
-          const m = String(t.default_storage).match(/(\d{1,3})\s*\/\s*(\d{2,4})/);
-          if (m) {
-            if (!ramGb) setRamGb(m[1]);
-            if (!storageGb) setStorageGb(m[2]);
-          } else {
-            const m2 = String(t.default_storage).match(/(\d{2,4})/);
-            if (m2 && !storageGb) setStorageGb(m2[1]);
+      try {
+        if (!st.isAccessoryCategory) {
+          const res = await fetch(`${PHONE_SPECS_AI_URL}?action=catalog_lookup`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: name,
+              ram_gb: ramGb ? Number(ramGb) : null,
+              storage_gb: storageGb ? Number(storageGb) : null,
+            }),
+            signal: controller.signal,
+          });
+          const j = await res.json();
+          if (cancelled) return;
+          if (j.ok && j.found) {
+            if (j.brand) setBrand(prev => prev || j.brand);
+            if (j.model) setModel(prev => prev || j.model);
+            if (j.ram_gb) setRamGb(prev => prev || String(j.ram_gb));
+            if (j.storage_gb) setStorageGb(prev => prev || String(j.storage_gb));
+            if (j.specs_short) setSpecsShort(prev => prev || j.specs_short);
+            if (j.specs) setSpecs(prev => prev || j.specs);
+            setAiMsg("Из справочника");
+            setAutofilled(true);
+            window.setTimeout(() => { if (!cancelled) { setAutofilled(false); setAiMsg(null); } }, 1500);
+            return;
           }
         }
-        if (!color && t.default_color) setColor(t.default_color);
+      } catch {
+        if (cancelled) return;
+      }
+      // Never use a similar model or template default memory/color for phones.
+      // Other product categories retain their existing template behavior.
+      if (isPhoneCategory || cancelled || /\b(iphone|galaxy|redmi|poco|tecno|infinix|realme|oneplus|oppo|vivo)\b/i.test(name)) return;
+      try {
+        const r = await slApi<{ found: boolean; template?: { brand?: string; model?: string; specs_short?: string; specs_full?: string; default_storage?: string; default_color?: string } }>(
+          token, "autofill_specs", { method: "POST", body: { title: name } }
+        );
+        if (cancelled || !r.ok || !r.data?.found || !r.data.template) return;
+        const t = r.data.template;
+        if (t.brand) setBrand(prev => prev || t.brand!);
+        if (t.model) setModel(prev => prev || t.model!);
+        if (t.specs_short) setSpecsShort(prev => prev || t.specs_short!);
+        if (t.specs_full) setSpecs(prev => prev || t.specs_full!);
+        if (t.default_storage) {
+          if (!storage) setStorage(prev => prev || t.default_storage!);
+          const m = String(t.default_storage).match(/(\d{1,3})\s*\/\s*(\d{2,4})/);
+          if (m) {
+            setRamGb(prev => prev || m[1]); setStorageGb(prev => prev || m[2]);
+          } else {
+            const m2 = String(t.default_storage).match(/(\d{2,4})/);
+            if (m2) setStorageGb(prev => prev || m2[1]);
+          }
+        }
+        if (t.default_color) setColor(prev => prev || t.default_color!);
         setAutofilled(true);
         window.setTimeout(() => setAutofilled(false), 1500);
-      }
-    }, 500);
+      } catch { /* manual entry remains available */ }
+    }, 350);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (autofillTimer.current) window.clearTimeout(autofillTimer.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, token]);
+  }, [title, token, isPhoneCategory, st.isAccessoryCategory]);
 
   // ─── Автоподстановка ОЗУ/Память в название и описание ──────────────────────
   useEffect(() => {
@@ -190,7 +231,7 @@ export function useSLBuyFormActions(token: string, st: SLBuyFormState) {
     if (isPhoneCategory) {
       if (isAppleDevice) {
         if (!storageGb) { setMsg("Для iPhone обязательна Память (ГБ)"); return; }
-        if (!battery) { setMsg("Для iPhone обязателен процент аккумулятора"); return; }
+        if (!battery.trim() || !Number.isInteger(Number(battery)) || Number(battery) < 0 || Number(battery) > 100) { setMsg("Для iPhone укажите процент аккумулятора от 0 до 100"); return; }
       } else if (!ramGb || !storageGb) {
         setMsg("Для смартфона обязательны ОЗУ и Память (ГБ)");
         return;

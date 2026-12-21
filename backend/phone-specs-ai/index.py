@@ -11,6 +11,7 @@
 import json
 import os
 import re
+import unicodedata
 import urllib.request
 import urllib.error
 import psycopg2
@@ -34,7 +35,7 @@ PROMPT_TPL = (
     "Камера: 50 Мп основная, 8 Мп фронт, вспышка LED.\n\n"
     "Требования:\n"
     "- Только реальные параметры этой модели, не выдумывай.\n"
-    "- Если точная модификация неизвестна — укажи характеристики базовой версии.\n"
+    "- Если точная модификация неизвестна — оставь неизвестные параметры пустыми, не выбирай базовую версию.\n"
     "- Категории строго: Экран, Память, Аккумулятор, Камера.\n"
     "- Каждая строка ≤ 90 символов.\n"
     "- Без заголовков, эмодзи, маркировок.\n"
@@ -42,11 +43,11 @@ PROMPT_TPL = (
     "В строке 'Память' для iPhone пиши только встроенную память (ПЗУ): например 'Память: 128 ГБ.'.\n"
     "- Только сами 4 строки в ответе, ничего больше.\n"
     "- Также верни РАЗВЁРНУТОЕ краткое описание одной строкой 80-150 символов в формате specs_short.\n"
-    "  ОБЯЗАТЕЛЬНО НАЧНИ specs_short с диагонали и формата памяти '{ram_storage}', далее аккумулятор/процессор/камера.\n"
+    "  Если известны, начни specs_short с диагонали и формата памяти '{ram_storage}', далее аккумулятор/процессор/камера.\n"
     "  Для iPhone/Apple память — ТОЛЬКО ПЗУ, например '128GB' (без ОЗУ).\n"
     "  Пример Android: '6.74\" IPS 90Hz, 4/128GB, 5000mAh, 50MP, Unisoc T612'.\n"
     "  Пример iPhone:  '6.1\" Super Retina XDR, 128GB, A14 Bionic, 5G, 12+12MP, 2815mAh'.\n"
-    "- specs_short должен быть НЕ КОРОЧЕ 50 символов и НЕ ДЛИННЕЕ 150.\n\n"
+    "- specs_short не длиннее 150 символов; неизвестную память и прочие параметры не придумывай.\n\n"
     "Верни строго JSON: {{\"specs\": \"...4 строки через \\\\n...\", \"specs_short\": \"...\"}}"
 )
 
@@ -73,32 +74,67 @@ def parse_storage(storage_str: str):
     return None, None
 
 
+def catalog_key(value):
+    value = unicodedata.normalize('NFKC', value or '').casefold().replace('+', ' plus ')
+    return ' '.join(re.findall(r'[^\W_]+', value))
+
+
+# Strip only recognized storage suffixes, never a model number such as A55 or S20.
+_MEMORY_SUFFIX = re.compile(
+    r'\s+(?:(?:\d{1,2})\s*/\s*)?(?:16|32|64|128|256|512|1024|2048|1\s*(?:TB|ТБ)|2\s*(?:TB|ТБ))\s*(?:GB|ГБ)?\s*$',
+    re.IGNORECASE,
+)
+
+
+def title_keys(value):
+    value = (value or '').strip()
+    return {catalog_key(value), catalog_key(_MEMORY_SUFFIX.sub('', value))} - {''}
+
+
+def matching_catalog_rows(rows, brand, model, title):
+    brand_key = catalog_key(brand)
+    # Brand/model explicitly entered by the operator has priority.
+    search = title_keys(f'{brand} {model}') if brand and model else title_keys(title or model)
+    matches = []
+    for row in rows:
+        rb, rm = catalog_key(row[6]), catalog_key(row[7])
+        if brand_key and rb != brand_key:
+            continue
+        # Exact full name, exact standalone model, or exact model code.
+        keys = {rm, catalog_key(row[6] + ' ' + row[7])}
+        if rb == 'samsung' and rm.startswith('galaxy '):
+            keys.add('samsung ' + rm[7:])
+        if rb == 'apple' and rm.startswith('iphone se '):
+            generation = {'2016': '1st', '2020': '2nd', '2022': '3rd'}.get(rm[-4:])
+            if generation:
+                keys.add('iphone se ' + generation + ' generation')
+        for code in row[9] or []:
+            keys.add(catalog_key(code))
+            keys.add(catalog_key(row[6] + ' ' + code))
+        if keys.intersection(search):
+            matches.append(row)
+    return matches
+
+
 def find_in_catalog(cur, brand: str, model: str, title: str):
-    """Ищем модель в справочнике: точный матч brand+model, потом по ILIKE на title."""
-    if brand and model:
-        cur.execute(
-            f"SELECT display, ram, battery, processor, camera, short_text "
-            f"FROM {SCHEMA}.phone_specs_catalog "
-            f"WHERE LOWER(brand)=LOWER(%s) AND LOWER(model)=LOWER(%s) LIMIT 1",
-            (brand.strip(), model.strip()),
-        )
-        r = cur.fetchone()
-        if r:
-            return r
-    needle = (title or f"{brand} {model}").strip()
-    if not needle:
+    """Use a unique exact model identity; never a substring or arbitrary variant."""
+    if not (title or model):
         return None
     cur.execute(
-        f"SELECT display, ram, battery, processor, camera, short_text, "
-        f"LENGTH(brand || ' ' || model) AS l "
-        f"FROM {SCHEMA}.phone_specs_catalog "
-        f"WHERE %s ILIKE '%%' || brand || ' ' || model || '%%' "
-        f"   OR %s ILIKE '%%' || model || '%%' "
-        f"ORDER BY l DESC LIMIT 1",
-        (needle, needle),
+        f"SELECT display, ram, battery, processor, camera, short_text, brand, model, "
+        f"to_jsonb(c)->>'storage_options', to_jsonb(c)->'model_codes', "
+        f"to_jsonb(c)->>'device_type', source_url, to_jsonb(c)->>'identity_source_url' "
+        f"FROM {SCHEMA}.phone_specs_catalog c"
     )
-    r = cur.fetchone()
-    return r[:6] if r else None
+    matches = matching_catalog_rows(cur.fetchall(), brand, model, title)
+    return matches[0] if len(matches) == 1 else None
+
+
+def catalog_metadata(row):
+    return {'brand': row[6], 'model': row[7], 'storage_options': row[8],
+            'model_codes': row[9] or [], 'device_type': row[10],
+            'source_url': row[11], 'identity_source_url': row[12],
+            'ram_options': None if is_apple_device(brand=row[6]) else row[1]}
 
 
 def call_polza(prompt: str) -> dict:
@@ -137,66 +173,72 @@ def call_polza(prompt: str) -> dict:
 
 
 def build_from_catalog(cat_row, ram_gb, storage_gb, is_apple: bool = False) -> dict:
-    """Собирает specs/specs_short из строки справочника + памяти товара."""
-    display, ram, battery, processor, camera, short_text = cat_row
+    """Format catalog hardware and confirmed unit memory without inventing a variant."""
+    display, ram, battery, processor, camera, _ = cat_row[:6]
+    if len(cat_row) > 6:
+        is_apple = is_apple or is_apple_device(brand=cat_row[6])
     ram_storage = ''
-    if is_apple:
-        if storage_gb:
-            ram_storage = f"{storage_gb}GB"
-    else:
-        if ram_gb and storage_gb:
-            ram_storage = f"{ram_gb}/{storage_gb}GB"
-        elif storage_gb:
-            ram_storage = f"{storage_gb}GB"
-
-    # 4 строки для specs
-    lines = []
-    lines.append(f"Экран: {display or '—'}.")
     mem_parts = []
-    if is_apple:
-        if storage_gb:
-            mem_parts.append(f"{storage_gb} ГБ")
-    else:
-        if ram_storage:
-            mem_parts.append(ram_storage)
-        elif ram:
-            mem_parts.append(f"{ram} ОЗУ")
-        if storage_gb and not ram_storage.endswith('GB'):
-            mem_parts.append(f"{storage_gb} ГБ ПЗУ")
-    lines.append(f"Память: {', '.join(mem_parts) if mem_parts else (ram or '—')}.")
-    lines.append(f"Аккумулятор: {battery or '—'}; процессор: {processor or '—'}.")
-    lines.append(f"Камера: {camera or '—'}.")
-    specs = '\n'.join(lines)[:500]
+    if not is_apple and ram_gb:
+        mem_parts.append(f'{ram_gb} ГБ ОЗУ')
+    if storage_gb:
+        mem_parts.append(f'{storage_gb} ГБ ПЗУ')
+        ram_storage = f'{ram_gb}/{storage_gb}GB' if ram_gb and not is_apple else f'{storage_gb}GB'
+    elif ram_gb and not is_apple:
+        ram_storage = f'{ram_gb}GB RAM'
+    lines = [
+        f"Экран: {display or '—'}.",
+        f"Память: {', '.join(mem_parts) or '—'}.",
+        f"Аккумулятор: {battery or '—'}; процессор: {processor or '—'}.",
+        f"Камера: {camera or '—'}.",
+    ]
+    short = ', '.join(x for x in (display, ram_storage, processor, battery, camera) if x)
+    return {'specs': '\n'.join(lines)[:500], 'specs_short': short[:160]}
 
-    # specs_short: подставляем фактический объём памяти товара
-    if short_text:
-        if ram_storage:
-            short = re.sub(r'\d{1,3}\s*[\-/]\s*\d{2,4}\s*GB', ram_storage, short_text, count=1, flags=re.IGNORECASE)
-            if ram_storage not in short:
-                short = re.sub(r'\d{2,4}\s*GB', ram_storage, short, count=1, flags=re.IGNORECASE)
-            if ram_storage not in short:
-                parts = short.split(',', 1)
-                short = parts[0] + ', ' + ram_storage + (',' + parts[1] if len(parts) > 1 else '')
-        elif is_apple:
-            short = re.sub(r'\d{1,3}\s*[\-/]\s*(\d{2,4})\s*GB', r'\1GB', short_text, flags=re.IGNORECASE)
-        else:
-            short = short_text
-    else:
-        bits = []
-        if display:
-            bits.append(display)
-        if ram_storage:
-            bits.append(ram_storage)
-        if processor:
-            bits.append(processor)
-        if battery:
-            bits.append(battery)
-        if camera:
-            bits.append(camera)
-        short = ', '.join(bits)
 
-    short = short.strip()[:160]
-    return {'specs': specs, 'specs_short': short}
+def memory_from_title(title, row):
+    """Recognize only a memory suffix typed by the operator, not catalog defaults."""
+    text = (title or '').strip()
+    match = re.search(r'\s+(\d{1,2})\s*/\s*(16|32|64|128|256|512|1024|2048)\s*(?:GB|ГБ)?$', text, re.I)
+    if match:
+        return int(match[1]), int(match[2])
+    match = re.search(r'\s+(16|32|64|128|256|512|1024|2048)\s*(?:GB|ГБ)$', text, re.I)
+    if match:
+        return None, int(match[1])
+    match = re.search(r'\s+(1|2)\s*(?:TB|ТБ)$', text, re.I)
+    if match:
+        return None, int(match[1]) * 1024
+    # Bare 128/256 etc is accepted only when the remaining title is itself an
+    # exact catalog model and the size is among published storage options.
+    match = re.search(r'\s+(64|128|256|512|1024|2048)$', text)
+    if match and row[8]:
+        prefix = text[:match.start()]
+        valid = {catalog_key(row[7]), catalog_key(row[6] + ' ' + row[7])}
+        if catalog_key(prefix) in valid and catalog_key(text) not in valid:
+            options = {int(x) for x in re.findall(r'\b\d+\b', row[8])}
+            if int(match[1]) in options:
+                return None, int(match[1])
+    return None, None
+
+
+def catalog_lookup(title, brand='', model='', ram_gb=None, storage_gb=None):
+    """Read-only lookup: no AI call, no inventory writes on miss or hit."""
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        row = find_in_catalog(cur, brand, model, title)
+        if not row:
+            return {'ok': True, 'found': False, 'source': 'catalog'}
+        parsed_ram, parsed_storage = memory_from_title(title, row)
+        ram_gb, storage_gb = ram_gb or parsed_ram, storage_gb or parsed_storage
+        if is_apple_device(brand=row[6]):
+            ram_gb = None
+        return {'ok': True, 'found': True, 'source': 'catalog',
+                'ram_gb': ram_gb, 'storage_gb': storage_gb,
+                **catalog_metadata(row), **build_from_catalog(row, ram_gb, storage_gb)}
+    finally:
+        cur.close()
+        conn.close()
 
 
 def generate_for_item(item_id: int) -> dict:
@@ -243,6 +285,7 @@ def generate_for_item(item_id: int) -> dict:
 
     # 2) Если в справочнике нет или сборка не удалась — идём в ИИ с подсказкой
     if not result:
+        used_source = 'ai'
         ram_storage = ''
         if is_apple:
             if storage_gb:
@@ -257,7 +300,7 @@ def generate_for_item(item_id: int) -> dict:
             hint = f"Память (точно): {ram_storage}.\n"
         if is_apple:
             hint += "Это устройство Apple/iPhone — НЕ указывай ОЗУ нигде, только встроенную память.\n"
-        default_short = '128GB' if is_apple else '4/128GB'
+        default_short = 'не указана'
         prompt = PROMPT_TPL.format(title=text, hint=hint, ram_storage=ram_storage or default_short)
         try:
             result = call_polza(prompt)
@@ -307,6 +350,7 @@ def generate_draft(title: str, brand: str = '', model: str = '',
             result = None
 
     if not result:
+        used_source = 'ai'
         ram_storage = ''
         if is_apple:
             if storage_gb:
@@ -319,7 +363,7 @@ def generate_draft(title: str, brand: str = '', model: str = '',
         hint = f"Память (точно): {ram_storage}.\n" if ram_storage else ''
         if is_apple:
             hint += "Это устройство Apple/iPhone — НЕ указывай ОЗУ нигде, только встроенную память.\n"
-        default_short = '128GB' if is_apple else '4/128GB'
+        default_short = 'не указана'
         prompt = PROMPT_TPL.format(title=text, hint=hint, ram_storage=ram_storage or default_short)
         try:
             result = call_polza(prompt)
@@ -333,6 +377,7 @@ def generate_draft(title: str, brand: str = '', model: str = '',
         'specs': result['specs'],
         'specs_short': result['specs_short'],
         'source': used_source,
+        **(catalog_metadata(cat) if cat and used_source == 'catalog' else {}),
     }
 
 
@@ -422,7 +467,7 @@ def handler(event, context):
             return {'statusCode': 200, 'headers': HEADERS,
                     'body': json.dumps(generate_for_item(iid), ensure_ascii=False)}
 
-        if action == 'generate_draft':
+        if action in ('generate_draft', 'catalog_lookup'):
             t = (body.get('title') or '').strip()
             b = (body.get('brand') or '').strip()
             m = (body.get('model') or '').strip()
@@ -440,7 +485,7 @@ def handler(event, context):
             except Exception:
                 stg = None
             return {'statusCode': 200, 'headers': HEADERS,
-                    'body': json.dumps(generate_draft(t, b, m, ram, stg), ensure_ascii=False)}
+                    'body': json.dumps((catalog_lookup if action == 'catalog_lookup' else generate_draft)(t, b, m, ram, stg), ensure_ascii=False)}
 
         if action == 'generate_batch':
             limit = int(body.get('limit') or 20)

@@ -1,0 +1,659 @@
+[
+  {
+    "model": "iPhone Duo",
+    "codes": [
+      "A3447",
+      "A3719",
+      "A3721",
+      "A3720"
+    ],
+    "storage": "256 GB, 512 GB, 1 TB, 2 TB",
+    "display": "7.6\" OLED + 5.4\" OLED",
+    "processor": "Apple A20 Pro",
+    "camera": "48+48 Мп",
+    "source_url": "https://support.apple.com/en-us/148588"
+  },
+  {
+    "model": "iPhone 18 Pro Max",
+    "codes": [
+      "A3473",
+      "A3716",
+      "A3718",
+      "A3717"
+    ],
+    "storage": "256 GB, 512 GB, 1 TB, 2 TB",
+    "display": "6.9\" Super Retina XDR",
+    "processor": "Apple A20 Pro",
+    "camera": "48+48+48 Мп",
+    "source_url": "https://support.apple.com/en-us/148591"
+  },
+  {
+    "model": "iPhone 18 Pro",
+    "codes": [
+      "A3472",
+      "A3713",
+      "A3715",
+      "A3714"
+    ],
+    "storage": "256 GB, 512 GB, 1 TB, 2 TB",
+    "display": "6.3\" Super Retina XDR",
+    "processor": "Apple A20 Pro",
+    "camera": "48+48+48 Мп",
+    "source_url": "https://support.apple.com/en-us/148590"
+  },
+  {
+    "model": "iPhone 17e",
+    "codes": [
+      "A3575",
+      "A3635",
+      "A3634"
+    ],
+    "storage": "256 GB, 512 GB",
+    "display": "6.1\" Super Retina XDR OLED",
+    "processor": "Apple A19",
+    "camera": "48 Мп",
+    "source_url": "https://support.apple.com/en-us/126470"
+  },
+  {
+    "model": "iPhone 17 Pro Max",
+    "codes": [
+      "A3257",
+      "A3525",
+      "A3527",
+      "A3526"
+    ],
+    "storage": "256 GB, 512 GB, 1 TB, 2 TB",
+    "display": "6.9\" Super Retina XDR",
+    "processor": "Apple A19 Pro",
+    "camera": "48+48+48 Мп",
+    "source_url": "https://support.apple.com/en-us/125091"
+  },
+  {
+    "model": "iPhone 17 Pro",
+    "codes": [
+      "A3256",
+      "A3522",
+      "A3524",
+      "A3523"
+    ],
+    "storage": "256 GB, 512 GB, 1 TB",
+    "display": "6.3\" Super Retina XDR",
+    "processor": "Apple A19 Pro",
+    "camera": "48+48+48 Мп",
+    "source_url": "https://support.apple.com/en-us/125090"
+  },
+  {
+    "model": "iPhone 17",
+    "codes": [
+      "A3258",
+      "A3519",
+      "A3521",
+      "A3520"
+    ],
+    "storage": "256 GB, 512 GB",
+    "display": "6.3\" Super Retina XDR",
+    "processor": "Apple A19",
+    "camera": "48+48 Мп",
+    "source_url": "https://support.apple.com/en-us/125089"
+  },
+  {
+    "model": "iPhone Air",
+    "codes": [
+      "A3260",
+      "A3516",
+      "A3518",
+      "A3517"
+    ],
+    "storage": "256 GB, 512 GB, 1 TB",
+    "display": "6.5\" Super Retina XDR",
+    "processor": "Apple A19 Pro",
+    "camera": "48 Мп",
+    "source_url": "https://support.apple.com/en-us/125092"
+  },
+  {
+    "model": "iPhone 16e",
+    "codes": [
+      "A3212",
+      "A3408",
+      "A3410",
+      "A3409"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB",
+    "display": "6.1\" Super Retina XDR OLED",
+    "processor": "Apple A18",
+    "camera": "48 Мп",
+    "source_url": "https://support.apple.com/en-us/122208"
+  },
+  {
+    "model": "iPhone 16 Pro Max",
+    "codes": [
+      "A3084",
+      "A3295",
+      "A3297",
+      "A3296"
+    ],
+    "storage": "256 GB, 512 GB, 1 TB",
+    "display": "6.9\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 16 Pro",
+    "codes": [
+      "A3083",
+      "A3292",
+      "A3294",
+      "A3293"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB, 1 TB",
+    "display": "6.3\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 16 Plus",
+    "codes": [
+      "A3082",
+      "A3289",
+      "A3291",
+      "A3290"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB",
+    "display": "6.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 16",
+    "codes": [
+      "A3081",
+      "A3286",
+      "A3288",
+      "A3287"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 15 Pro Max",
+    "codes": [
+      "A2849",
+      "A3105",
+      "A3108",
+      "A3106"
+    ],
+    "storage": "256 GB, 512 GB, 1 TB",
+    "display": "6.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 15 Pro",
+    "codes": [
+      "A2848",
+      "A3101",
+      "A3104",
+      "A3102"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB, 1 TB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 15 Plus",
+    "codes": [
+      "A2847",
+      "A3093",
+      "A3096",
+      "A3094"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB",
+    "display": "6.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 15",
+    "codes": [
+      "A2846",
+      "A3089",
+      "A3092",
+      "A3090"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 14 Pro Max",
+    "codes": [
+      "A2651",
+      "A2893",
+      "A2896",
+      "A2895",
+      "A2894"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB, 1 TB",
+    "display": "6.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 14 Pro",
+    "codes": [
+      "A2650",
+      "A2889",
+      "A2892",
+      "A2891",
+      "A2890"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB, 1 TB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 14 Plus",
+    "codes": [
+      "A2632",
+      "A2885",
+      "A2888",
+      "A2887",
+      "A2886"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB",
+    "display": "6.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 14",
+    "codes": [
+      "A2649",
+      "A2881",
+      "A2884",
+      "A2883",
+      "A2882"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone SE 2022",
+    "codes": [
+      "A2595",
+      "A2782",
+      "A2784",
+      "A2785",
+      "A2783"
+    ],
+    "storage": "64 GB, 128 GB, 256 GB",
+    "display": "4.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 13 Pro Max",
+    "codes": [
+      "A2484",
+      "A2641",
+      "A2644",
+      "A2645",
+      "A2643"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB, 1 TB",
+    "display": "6.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 13 Pro",
+    "codes": [
+      "A2483",
+      "A2636",
+      "A2639",
+      "A2640",
+      "A2638"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB, 1 TB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 13",
+    "codes": [
+      "A2482",
+      "A2631",
+      "A2634",
+      "A2635",
+      "A2633"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 13 mini",
+    "codes": [
+      "A2481",
+      "A2626",
+      "A2629",
+      "A2630",
+      "A2628"
+    ],
+    "storage": "128 GB, 256 GB, 512 GB",
+    "display": "5.4\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 12 Pro Max",
+    "codes": [
+      "A2342",
+      "A2410",
+      "A2412",
+      "A2411"
+    ],
+    "storage": "128, 256, 512 GB",
+    "display": "6.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 12 Pro",
+    "codes": [
+      "A2341",
+      "A2406",
+      "A2408",
+      "A2407"
+    ],
+    "storage": "128, 256, 512 GB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 12",
+    "codes": [
+      "A2172",
+      "A2402",
+      "A2404",
+      "A2403"
+    ],
+    "storage": "64, 128, 256 GB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 12 mini",
+    "codes": [
+      "A2176",
+      "A2398",
+      "A2400",
+      "A2399"
+    ],
+    "storage": "64, 128, 256 GB",
+    "display": "5.4\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone SE 2020",
+    "codes": [
+      "A2275",
+      "A2298",
+      "A2296"
+    ],
+    "storage": "64, 128, 256 GB",
+    "display": "4.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 11 Pro",
+    "codes": [
+      "A2160",
+      "A2217",
+      "A2215"
+    ],
+    "storage": "64, 256, 512 GB",
+    "display": "5.8\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 11 Pro Max",
+    "codes": [
+      "A2161",
+      "A2220",
+      "A2218"
+    ],
+    "storage": "64, 256, 512 GB",
+    "display": "6.5\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 11",
+    "codes": [
+      "A2111",
+      "A2223",
+      "A2221"
+    ],
+    "storage": "64, 128, 256 GB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone XS",
+    "codes": [
+      "A1920",
+      "A2097",
+      "A2098",
+      "A2099",
+      "A2100"
+    ],
+    "storage": "64, 256, 512 GB",
+    "display": "5.8\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone XS Max",
+    "codes": [
+      "A1921",
+      "A2101",
+      "A2102",
+      "A2103",
+      "A2104"
+    ],
+    "storage": "64, 256, 512 GB",
+    "display": "6.5\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone XR",
+    "codes": [
+      "A1984",
+      "A2105",
+      "A2106",
+      "A2107",
+      "A2108"
+    ],
+    "storage": "64, 128, 256 GB",
+    "display": "6.1\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone X",
+    "codes": [
+      "A1865",
+      "A1901",
+      "A1902"
+    ],
+    "storage": "64, 256 GB",
+    "display": "5.8\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 8",
+    "codes": [
+      "A1863",
+      "A1905",
+      "A1906"
+    ],
+    "storage": "64, 128, 256 GB",
+    "display": "4.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 8 Plus",
+    "codes": [
+      "A1864",
+      "A1897",
+      "A1898"
+    ],
+    "storage": "64, 128, 256 GB",
+    "display": "5.5\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 7",
+    "codes": [
+      "A1660",
+      "A1778",
+      "A1779"
+    ],
+    "storage": "32, 128, 256 GB",
+    "display": "4.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 7 Plus",
+    "codes": [
+      "A1661",
+      "A1784",
+      "A1785"
+    ],
+    "storage": "32, 128, 256 GB",
+    "display": "5.5\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone SE 2016",
+    "codes": [
+      "A1723",
+      "A1662",
+      "A1724"
+    ],
+    "storage": "16, 32, 64, 128 GB",
+    "display": "4\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 6s",
+    "codes": [
+      "A1633",
+      "A1688",
+      "A1700"
+    ],
+    "storage": "16, 32, 64, 128 GB",
+    "display": "4.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 6s Plus",
+    "codes": [
+      "A1634",
+      "A1687",
+      "A1699"
+    ],
+    "storage": "16, 32, 64, 128 GB",
+    "display": "5.5\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 6",
+    "codes": [
+      "A1549",
+      "A1586",
+      "A1589"
+    ],
+    "storage": "16, 32, 64, 128 GB",
+    "display": "4.7\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 6 Plus",
+    "codes": [
+      "A1522",
+      "A1524",
+      "A1593"
+    ],
+    "storage": "16, 64, 128 GB",
+    "display": "5.5\"",
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 5s",
+    "codes": [
+      "A1453",
+      "A1457",
+      "A1518",
+      "A1528",
+      "A1530",
+      "A1533"
+    ],
+    "storage": "16, 32, 64 GB",
+    "display": null,
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 5c",
+    "codes": [
+      "A1456",
+      "A1507",
+      "A1516",
+      "A1529",
+      "A1532"
+    ],
+    "storage": "8, 16, 32 GB",
+    "display": null,
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 5",
+    "codes": [
+      "A1428",
+      "A1429",
+      "A1442"
+    ],
+    "storage": "16, 32, 64 GB",
+    "display": null,
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 4s",
+    "codes": [
+      "A1431",
+      "A1387"
+    ],
+    "storage": "8, 16, 32, 64 GB",
+    "display": null,
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 4",
+    "codes": [
+      "A1349",
+      "A1332"
+    ],
+    "storage": "8, 16, 32 GB",
+    "display": null,
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 3GS",
+    "codes": [
+      "A1325",
+      "A1303"
+    ],
+    "storage": "8, 16, 32 GB",
+    "display": null,
+    "source_url": "https://support.apple.com/en-us/108044"
+  },
+  {
+    "model": "iPhone 3G",
+    "codes": [
+      "A1324",
+      "A1241"
+    ],
+    "storage": "8, 16 GB",
+    "display": null,
+    "source_url": "https://support.apple.com/en-us/108044"
+  }
+]
