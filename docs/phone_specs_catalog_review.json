@@ -1,0 +1,392 @@
+{
+  "source_revision": "ad1e73eba4c7d32e6ebb58215acf375069549f78",
+  "license": "CC BY-SA 3.0",
+  "source_files": 809,
+  "existing_seed_count": 107,
+  "new_catalog_candidates": 798,
+  "by_type": {
+    "phone": 648,
+    "tablet": 79,
+    "Handheld game console": 20,
+    "Devkit": 18,
+    "Set top box": 21,
+    "phone (slider)": 4,
+    "TV": 2,
+    "foldable": 6
+  },
+  "by_brand": {
+    "Xiaomi": 130,
+    "Samsung": 120,
+    "Motorola": 102,
+    "LG": 60,
+    "Google": 59,
+    "OnePlus": 58,
+    "Sony": 45,
+    "ASUS": 17,
+    "NVIDIA": 17,
+    "Poco": 17,
+    "Nubia": 14,
+    "Lenovo": 13,
+    "BQ": 11,
+    "HTC": 10,
+    "Huawei": 9,
+    "OPPO": 9,
+    "Realme": 9,
+    "Amazon": 8,
+    "AYN": 8,
+    "Nintendo": 8,
+    "Fairphone": 7,
+    "Radxa": 6,
+    "LeEco": 4,
+    "Nokia": 4,
+    "Razer": 4,
+    "YU": 4,
+    "ZTE": 4,
+    "DroidLogic": 3,
+    "Retroid Pocket": 3,
+    "SHIFT": 3,
+    "Banana Pi": 2,
+    "F(x)tec": 2,
+    "Freebox": 2,
+    "HardKernel": 2,
+    "Nothing": 2,
+    "onn.": 2,
+    "Vsmart": 2,
+    "Wileyfox": 2,
+    "Zinwa": 2,
+    "ZUK": 2,
+    "10.or": 1,
+    "ARK": 1,
+    "Daylight": 1,
+    "Dynalink": 1,
+    "Essential": 1,
+    "Nextbit": 1,
+    "OSOM": 1,
+    "SDMC": 1,
+    "Smartisan": 1,
+    "Solana": 1,
+    "Wingtech": 1,
+    "Yandex": 1
+  },
+  "existing_exact_matches": [
+    {
+      "identity": [
+        "poco",
+        "x3 pro"
+      ],
+      "source": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/vayu.yml",
+      "differences_for_review": {
+        "display": {
+          "seed": "6.67\" IPS 120Hz",
+          "lineage": "6.67\", IPS LCD, 2400x1080, 120 Hz"
+        },
+        "ram": {
+          "seed": "6/8 ГБ",
+          "lineage": "6/8 GB"
+        },
+        "processor": {
+          "seed": "Snapdragon 860",
+          "lineage": "Qualcomm SM8150-AC Snapdragon 860"
+        },
+        "camera": {
+          "seed": "48+8+2+2 Мп",
+          "lineage": "48 MP; 8 MP (ultrawide); 2 MP (macro); 2 MP (bokeh); 20 MP (front punch-hole)"
+        }
+      },
+      "storage_options": "128/256 GB",
+      "model_codes": [
+        "M2102J20SG",
+        "M2102J20SI"
+      ]
+    },
+    {
+      "identity": [
+        "samsung",
+        "galaxy s22"
+      ],
+      "source": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/r0s.yml",
+      "differences_for_review": {
+        "display": {
+          "seed": "6.1\" Dynamic AMOLED 120Hz",
+          "lineage": "6.1\", Dynamic AMOLED, 2340x1080"
+        },
+        "ram": {
+          "seed": "8 ГБ",
+          "lineage": "8 GB"
+        },
+        "processor": {
+          "seed": "Snapdragon 8 Gen 1",
+          "lineage": "Samsung Exynos 2200"
+        },
+        "camera": {
+          "seed": "50+10+12 Мп",
+          "lineage": "50 MP (main); 10 MP (telephoto); 12 MP (ultrawide); 10 MP (front)"
+        }
+      },
+      "storage_options": "128/256 GB",
+      "model_codes": [
+        "SM-S901B",
+        "SM-S901B/DS"
+      ]
+    },
+    {
+      "identity": [
+        "samsung",
+        "galaxy s23"
+      ],
+      "source": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/dm1q.yml",
+      "differences_for_review": {
+        "display": {
+          "seed": "6.1\" Dynamic AMOLED 120Hz",
+          "lineage": "6.1\", AMOLED, 1080x2340, 120 Hz"
+        },
+        "ram": {
+          "seed": "8 ГБ",
+          "lineage": "8 GB"
+        },
+        "processor": {
+          "seed": "Snapdragon 8 Gen 2",
+          "lineage": "Qualcomm SM8550 Snapdragon 8 Gen2"
+        },
+        "camera": {
+          "seed": "50+10+12 Мп",
+          "lineage": "50 MP (wide); 12 MP (telephoto); 12 MP (front); 10 MP (ultrawide)"
+        }
+      },
+      "storage_options": "128/256/512 GB",
+      "model_codes": [
+        "SM-S911B",
+        "SM-S911B/DS"
+      ]
+    },
+    {
+      "identity": [
+        "xiaomi",
+        "redmi 12c"
+      ],
+      "source": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/earth_variant1.yml",
+      "differences_for_review": {
+        "display": {
+          "seed": "6.71\" IPS",
+          "lineage": "6.71\", IPS LCD, 720x1650"
+        },
+        "ram": {
+          "seed": "3/4/6 ГБ",
+          "lineage": "3/4/6 GB"
+        },
+        "processor": {
+          "seed": "Helio G85",
+          "lineage": "MediaTek Helio G85"
+        },
+        "camera": {
+          "seed": "50+0.08 Мп",
+          "lineage": "50 MP (wide); 0.08 MP (depth); 5 MP (front)"
+        }
+      },
+      "storage_options": "32/64/128 GB",
+      "model_codes": []
+    },
+    {
+      "identity": [
+        "xiaomi",
+        "redmi 13c"
+      ],
+      "source": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/gale_variant1.yml",
+      "differences_for_review": {
+        "display": {
+          "seed": "6.74\" IPS 90Hz",
+          "lineage": "6.74\", IPS LCD, 720x1650, 90 Hz"
+        },
+        "ram": {
+          "seed": "4/6/8 ГБ",
+          "lineage": "4/6/8 GB"
+        },
+        "processor": {
+          "seed": "Helio G85",
+          "lineage": "MediaTek Helio G85"
+        },
+        "camera": {
+          "seed": "50+2+0.08 Мп",
+          "lineage": "50 MP (wide); 2 MP (macro); 8 MP (front)"
+        }
+      },
+      "storage_options": "128/256 GB",
+      "model_codes": []
+    },
+    {
+      "identity": [
+        "xiaomi",
+        "redmi 9"
+      ],
+      "source": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/lancelot.yml",
+      "differences_for_review": {
+        "display": {
+          "seed": "6.53\" IPS",
+          "lineage": "6.53\", IPS LCD, 1080x2340"
+        },
+        "ram": {
+          "seed": "3/4 ГБ",
+          "lineage": "3/4/6 GB"
+        },
+        "processor": {
+          "seed": "Helio G80",
+          "lineage": "MediaTek Helio G80"
+        },
+        "camera": {
+          "seed": "13+8+5+2 Мп",
+          "lineage": "13 MP (wide); 8 MP (ultrawide); 5 MP (macro); 2 MP (depth)"
+        }
+      },
+      "storage_options": "32/64/128 GB",
+      "model_codes": []
+    },
+    {
+      "identity": [
+        "xiaomi",
+        "redmi note 10 pro"
+      ],
+      "source": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/sweet_variant1.yml",
+      "differences_for_review": {
+        "display": {
+          "seed": "6.67\" AMOLED 120Hz",
+          "lineage": "6.67\", AMOLED, 2400x1080, 120 Hz"
+        },
+        "ram": {
+          "seed": "6/8 ГБ",
+          "lineage": "6/8 GB"
+        },
+        "processor": {
+          "seed": "Snapdragon 732G",
+          "lineage": "Qualcomm SM7150-AC Snapdragon 732G"
+        },
+        "camera": {
+          "seed": "108+8+5+2 Мп",
+          "lineage": "108 MP; 8 MP (ultrawide); 5 MP (macro); 2 MP (depth); 16 MP"
+        }
+      },
+      "storage_options": "64/128/256 GB",
+      "model_codes": [
+        "M2101K6G",
+        "M2101K6R"
+      ]
+    },
+    {
+      "identity": [
+        "xiaomi",
+        "redmi note 8"
+      ],
+      "source": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/ginkgo_variant1.yml",
+      "differences_for_review": {
+        "display": {
+          "seed": "6.3\" IPS",
+          "lineage": "6.3\", IPS LCD, 1080x2340, 60 Hz"
+        },
+        "ram": {
+          "seed": "3/4/6 ГБ",
+          "lineage": "3/4/6 GB"
+        },
+        "processor": {
+          "seed": "Snapdragon 665",
+          "lineage": "Qualcomm SM6125 Snapdragon 665"
+        },
+        "camera": {
+          "seed": "48+8+2+2 Мп",
+          "lineage": "48 MP (or 12 MP); 8 MP (ultrawide); 2 MP (macro); 2 MP (depth); 13 MP"
+        }
+      },
+      "storage_options": "32/64/128 GB",
+      "model_codes": []
+    },
+    {
+      "identity": [
+        "xiaomi",
+        "redmi note 9"
+      ],
+      "source": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/merlinx.yml",
+      "differences_for_review": {
+        "display": {
+          "seed": "6.53\" IPS",
+          "lineage": "6.53\", IPS LCD, 1080x2340"
+        },
+        "ram": {
+          "seed": "3/4 ГБ",
+          "lineage": "3/4/6 GB"
+        },
+        "processor": {
+          "seed": "Helio G85",
+          "lineage": "MediaTek Helio G85"
+        },
+        "camera": {
+          "seed": "48+8+2+2 Мп",
+          "lineage": "48 MP (wide); 8 MP (ultrawide); 2 MP (macro); 2 MP (depth)"
+        }
+      },
+      "storage_options": "64/128 GB",
+      "model_codes": []
+    }
+  ],
+  "ambiguous_same_identity": [
+    {
+      "identity": [
+        "lg",
+        "v30 t mobile"
+      ],
+      "variants": [
+        {
+          "brand": "LG",
+          "model": "V30 (T-Mobile)",
+          "display": "6\", P-OLED, 2880x1440",
+          "ram": "4 GB",
+          "battery": "3300 мАч",
+          "processor": "Qualcomm MSM8998 Snapdragon 835",
+          "camera": "16 MP; 13 MP; 5 MP",
+          "storage_options": "64 GB",
+          "device_type": "phone",
+          "source_url": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/h932.yml",
+          "source_license": "CC BY-SA 3.0",
+          "camera_source_url": null,
+          "model_codes": [
+            "H932"
+          ],
+          "short_text": null
+        },
+        {
+          "brand": "LG",
+          "model": "V30 (T-Mobile)",
+          "display": "6\", P-OLED, 2880x1440",
+          "ram": "4 GB",
+          "battery": "3300 мАч",
+          "processor": "Qualcomm MSM8998 Snapdragon 835",
+          "camera": "16 MP; 13 MP; 5 MP",
+          "storage_options": "64 GB",
+          "device_type": "phone",
+          "source_url": "https://github.com/LineageOS/lineage_wiki/blob/ad1e73eba4c7d32e6ebb58215acf375069549f78/_data/devices/joan_variant2.yml",
+          "source_license": "CC BY-SA 3.0",
+          "camera_source_url": null,
+          "model_codes": [
+            "H932"
+          ],
+          "short_text": null
+        }
+      ]
+    }
+  ],
+  "rejected": [],
+  "missing_fields": {
+    "display": 51,
+    "ram": 2,
+    "storage_options": 0,
+    "battery": 44,
+    "processor": 4,
+    "camera": 60
+  },
+  "manufacturer_corrections": [
+    {
+      "brand": "Samsung",
+      "model": "Galaxy S20 Ultra (5G)",
+      "camera": "108+48+12 Мп + ToF; фронтальная 40 Мп",
+      "source": "https://www.samsung.com/uk/support/mobile-devices/check-out-the-new-camera-functions-of-the-galaxy-s20-plus-s20-ultra/"
+    }
+  ],
+  "note": "Text differences are candidates for review, not proof of an error. Existing database entries are never overwritten."
+}
