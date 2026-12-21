@@ -14,6 +14,8 @@ export type ReferralRow = {
   starterState: "pending" | "available" | "paid" | "review";
   starterBonusKopecks: number;
   continuationBonusKopecks: number;
+  /** Included in continuationBonusKopecks, never add twice. */
+  saleContinuationBonusKopecks?: number;
   monthBonusKopecks: number;
   /** Omitted by the server unless the direct invitee gave explicit revocable contact permission. */
   contactPhone?: string | null;
@@ -32,6 +34,8 @@ export function referralPageInfo(p:ReferralPage) {
 }
 export type ReferralProgramView = {
   enabled: boolean;
+  /** True only when the server has launched sale referral accrual. */
+  salesReferralEnabled?: boolean;
   link: string;
   rateBps: number;
   starterBonusKopecks: number;
@@ -62,6 +66,9 @@ export type OwnerReferralMetrics = {
   periodLabel: string; registered: number; verified: number; activated: number; qualified: number;
   referredBuybacks: number; referredPaidDeals: number;
   ownDealCommissionsKopecks: number; starterBonusesKopecks: number; continuationBonusesKopecks: number;
+  /** Subset of continuationBonusesKopecks; not an extra expense. */
+  saleContinuationBonusesKopecks?: number;
+  referredPaidSales?: number;
   paidReferralBonusesKopecks: number; pendingReferralBonusesKopecks: number;
   directContributionKopecks: number | null; // from existing CRM after relevant costs, never infer from turnover
 };
