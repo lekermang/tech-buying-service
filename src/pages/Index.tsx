@@ -24,6 +24,7 @@ import WantToBuySection from "@/components/skupka/WantToBuySection";
 import DesktopStickyBar from "@/components/skupka/DesktopStickyBar";
 import AppleSaleBanner from "@/components/skupka/AppleSaleBanner";
 import RepairLinksOnIndex from "@/components/skupka/RepairLinksOnIndex";
+import UnlockOnIndex from "@/components/skupka/UnlockOnIndex";
 import CarBuyoutBanner from "@/components/skupka/CarBuyoutBanner";
 import SpecTechBuyoutBanner from "@/components/skupka/SpecTechBuyoutBanner";
 import LandBuyoutBanner from "@/components/skupka/LandBuyoutBanner";
@@ -376,6 +377,7 @@ export default function Index({ goldOpen = false }: { goldOpen?: boolean }) {
 
           <PremiumServicesGrid />
           <RepairLinksOnIndex />
+          <UnlockOnIndex />
           <WantToBuySection />
           <WholesaleBanner />
 

@@ -1,17 +1,15 @@
-export const UNLOCK_URL = "https://functions.poehali.dev/06607e09-1cc5-4df8-bccf-ed619806e834";
-export const ADMIN_TOKEN = "Mark2015N";
-
-// Все запросы через POST с токеном в body — обходим фильтрацию заголовков платформой
-export async function apiPost(body: object) {
+import { UNLOCK_URL } from "@/lib/unlockV1";
+export { UNLOCK_URL };
+export async function apiPost(body: object, token = "") {
   const r = await fetch(UNLOCK_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Token": ADMIN_TOKEN },
-    body: JSON.stringify({ ...body, admin_token: ADMIN_TOKEN }),
+    headers: { "Content-Type": "application/json", "X-Employee-Token": token },
+    body: JSON.stringify(body),
   });
   return r.json();
 }
-export async function apiGet(action: string) {
-  return apiPost({ action });
+export async function apiGet(action: string, token = "") {
+  return apiPost({ action }, token);
 }
 
 export interface MarkupRow { id: number; category: string; multiplier: string; pct: string; note: string; }
