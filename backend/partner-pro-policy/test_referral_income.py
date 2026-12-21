@@ -1,7 +1,9 @@
 import unittest
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from partner_policy import Evidence, Referral, Tariff
-from referral_income import Activation, SettledPurchase, SourceCommission, qualify, continuation_bonus
+from referral_income import Activation, SettledPurchase, SourceCommission, qualify, continuation_bonus, sale_continuation_bonus
+from sales_policy import Offer, SaleEvidence, quote
 
 REF = Referral("p2", "p1", "launch", True, True)
 APPLE = Tariff("v6", "apple", 150_000, True)
@@ -86,6 +88,69 @@ class ReferralContinuationTests(unittest.TestCase):
         result=self.calculate(tariff=tariff,source=replace(SOURCE,amount_kopecks=100050))
         self.assertEqual(result.amount_kopecks,3002)
 
+
+NOW = datetime(2026,12,21,15,tzinfo=timezone.utc)
+OFFER = Offer("sku","snap",4410000,True,True,"on_order",NOW+timedelta(days=1))
+QUOTE = quote(OFFER,4900000,NOW)
+SALE = SaleEvidence("op4","sale-lead","p2","sku","snap",4900000,True,True,True,True)
+SALE_SOURCE = SourceCommission("sale-entry","p2","own_trade_commission",290000,4,True)
+
+
+class SaleReferralTests(unittest.TestCase):
+    def calculate(self, evidence=SALE, source=SALE_SOURCE, ref=REF, activation=ACTIVE, q=QUOTE, boundary=3):
+        return sale_continuation_bonus(ref, activation, q, evidence, source,
+                                       sales_effective_after_sequence=boundary)
+
+    def test_paid_sale_2900_to_manager_extra_87_to_inviter(self):
+        d=self.calculate()
+        self.assertEqual((d.status,d.amount_kopecks,d.payee_id),("eligible",8700,"p1"))
+        self.assertEqual(SALE_SOURCE.amount_kopecks,290000)
+        self.assertEqual(d.reward_key,("launch","p2","sale","op4"))
+
+    def test_sale_does_not_replace_buyback(self):
+        self.assertIsNone(qualify(REF,[*PURCHASES[:2],replace(PURCHASES[2],evidence=replace(BASE,direction="sale"))]))
+        self.assertEqual(self.calculate(activation=None).amount_kopecks,0)
+
+    def test_launch_boundary(self):
+        for boundary in (None,4,5,-1,True):
+            self.assertEqual(self.calculate(boundary=boundary).amount_kopecks,0)
+        self.assertEqual(self.calculate(source=replace(SALE_SOURCE,settlement_sequence=3)).amount_kopecks,0)
+        self.assertEqual(self.calculate(boundary=0).amount_kopecks,8700)
+
+    def test_no_payment_or_handover_no_bonus(self):
+        for field in ("paid_in_full","handed_over","verified_link","owner_price_confirmed"):
+            self.assertEqual(self.calculate(evidence=replace(SALE,**{field:False})).amount_kopecks,0)
+        self.assertEqual(self.calculate(evidence=replace(SALE,training=True)).amount_kopecks,0)
+
+    def test_no_reward_at_minimum_or_changed_price(self):
+        floor=quote(OFFER,4610000,NOW)
+        self.assertEqual(self.calculate(q=floor,evidence=replace(SALE,actual_paid_kopecks=4610000),
+            source=replace(SALE_SOURCE,amount_kopecks=0)).amount_kopecks,0)
+        self.assertEqual(self.calculate(evidence=replace(SALE,actual_paid_kopecks=4890000)).status,"review")
+
+    def test_not_turnover_unapproved_or_referral_bonus(self):
+        self.assertEqual(self.calculate(source=replace(SALE_SOURCE,amount_kopecks=4900000)).status,"review")
+        self.assertEqual(self.calculate(source=replace(SALE_SOURCE,approved=False)).status,"pending")
+        for category in ("referral_1000","referral_3_percent","payout","registration","adjustment"):
+            self.assertEqual(self.calculate(source=replace(SALE_SOURCE,category=category)).amount_kopecks,0)
+
+    def test_no_second_level_or_self_referral(self):
+        self.assertEqual(self.calculate(evidence=replace(SALE,partner_id="p3"),
+            source=replace(SALE_SOURCE,beneficiary_id="p3")).amount_kopecks,0)
+        self.assertEqual(self.calculate(ref=replace(REF,inviter_partner_id="p2")).amount_kopecks,0)
+        self.assertEqual(self.calculate(ref=replace(REF,campaign_approved=False)).amount_kopecks,0)
+
+    def test_returns_and_suspension_require_review(self):
+        self.assertEqual(self.calculate(evidence=replace(SALE,reversed=True)).status,"review")
+        self.assertEqual(self.calculate(source=replace(SALE_SOURCE,reversed=True)).status,"review")
+        self.assertEqual(self.calculate(activation=replace(ACTIVE,active=False)).status,"review")
+
+    def test_retries_and_domains(self):
+        key=self.calculate().reward_key
+        self.assertEqual(key,self.calculate(source=replace(SALE_SOURCE,ledger_id="retry")).reward_key)
+        self.assertNotEqual(key,self.calculate(evidence=replace(SALE,sale_line_id="op5")).reward_key)
+        self.assertNotEqual(key,continuation_bonus(REF,ACTIVE,BASE,APPLE,SOURCE).reward_key)
+        self.assertEqual(continuation_bonus(REF,ACTIVE,replace(BASE,direction="sale"),APPLE,SOURCE).amount_kopecks,0)
 
 if __name__ == "__main__":
     unittest.main()
