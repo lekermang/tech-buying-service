@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { LESSONS, correctLessonAnswer } from "./academyContent";
+import { PartnerReferralHub } from "./PartnerReferralHub";
+import type { ReferralProgramView } from "./referralPresentation";
 import { money, planGoal, rateLabel, referralProgress, type Kind, type ReferralSummary, type Tariffs } from "./partnerSupport";
 
 const panel = "rounded-2xl border border-[#3b3426] bg-[#171613] p-4 sm:p-6 text-[#f4efe6]";
@@ -18,6 +20,7 @@ type Props = {
   completedLessonIds: readonly string[];
   inviteUrl: string | null;
   referrals: readonly ReferralSummary[];
+  referralProgram?: ReferralProgramView | null; // V7 server projection; V6 fallback preserved
   isTraining: boolean;
   onSaveGoal?: (goal: number) => Promise<void>;
   onCompleteLesson?: (lessonId: string, answer: number) => Promise<void>;
@@ -125,7 +128,7 @@ export function PartnerToolkit(props: Props) {
       {practiceStep === 4 && <p className="mt-3 text-sm text-emerald-300" role="status">Учебный цикл завершён. Теперь создайте настоящую заявку в существующем разделе кабинета, когда будете готовы.</p>}
     </div>
 
-    {props.inviteUrl && <div className={panel}>
+    {props.referralProgram ? <PartnerReferralHub data={props.referralProgram} /> : props.inviteUrl && <div className={panel}>
       <h2 className="text-xl font-semibold">Пригласить партнёра</h2>
       <p className={muted}>{money(props.tariffs.referralBonus)} после трёх проверенных выкупов устройств приглашённым партнёром. Регистрация сама по себе не даёт бонуса.</p>
       <label className="mt-4 block text-sm">Ваша ссылка<input readOnly value={props.inviteUrl} className="mt-1 w-full rounded-xl border border-[#57503e] bg-[#24211b] p-3" /></label>
