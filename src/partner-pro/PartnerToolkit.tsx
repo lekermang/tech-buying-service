@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { LESSONS, correctLessonAnswer } from "./academyContent";
 import { PartnerReferralHub } from "./PartnerReferralHub";
-import type { ReferralProgramView } from "./referralPresentation";
+import type { ReferralProgramView, ReferralQuery } from "./referralPresentation";
 import { money, planGoal, rateLabel, referralProgress, type Kind, type ReferralSummary, type Tariffs } from "./partnerSupport";
 
 const panel = "rounded-2xl border border-[#3b3426] bg-[#171613] p-4 sm:p-6 text-[#f4efe6]";
@@ -21,6 +21,7 @@ type Props = {
   inviteUrl: string | null;
   referrals: readonly ReferralSummary[];
   referralProgram?: ReferralProgramView | null; // V7 server projection; V6 fallback preserved
+  onReferralQueryChange?: (query:ReferralQuery)=>Promise<void>;
   isTraining: boolean;
   onSaveGoal?: (goal: number) => Promise<void>;
   onCompleteLesson?: (lessonId: string, answer: number) => Promise<void>;
@@ -40,8 +41,8 @@ export function PartnerToolkit(props: Props) {
   const [practiceKind, setPracticeKind] = useState<Kind>("apple");
   const [practiceStep, setPracticeStep] = useState(0);
   const practicePrompts: Record<Kind, string> = {
-    apple: "Учебный пример: клиент продаёт iPhone, память и АКБ ещё нужно уточнить.",
-    other: "Учебный пример: клиент продаёт Android, точная модель ещё не подтверждена.",
+    apple: "Учебный пример: клиент продаёт iPhone, не знает память и АКБ — запишите на осмотр.",
+    other: "Учебный пример: клиент продаёт Android, модель уточнит приёмщик.",
     repair: "Учебный пример: телефон не заряжается; надёжная цена детали неизвестна — предложите диагностику.",
     gold: "Учебный пример: кольцо, владелец не знает пробу — запишите на осмотр без обещания цены.",
   };
@@ -123,12 +124,12 @@ export function PartnerToolkit(props: Props) {
       <p className={muted}>Симуляция без отправки данных в CRM, без реального кода и без денег.</p>
       <select aria-label="Учебное направление" className="mt-3 block w-full rounded-xl border border-[#57503e] bg-[#24211b] p-3" value={practiceKind} onChange={e => { setPracticeKind(e.target.value as Kind); setPracticeStep(0); }}>{Object.entries(labels).map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select>
       <p className="mt-4 text-sm">{practicePrompts[practiceKind]}</p>
-      <ol className="mt-3 space-y-2 text-sm">{["Уточнить данные и объяснить предварительную оценку", "Согласовать время визита и показать сообщение с учебным кодом", "Приёмщик проверяет товар и оформляет подтверждённую операцию", "Посмотреть условный результат; реальное начисление: 0 ₽"].map((item, i) => <li key={item} className={practiceStep > i ? "text-emerald-300" : i === practiceStep ? "font-semibold text-amber-100" : "text-[#999184]"}>{practiceStep > i ? "✓ " : "• "}{item}</li>)}</ol>
+      <ol className="mt-3 space-y-2 text-sm">{["Уточнить, что клиент хочет продать или починить, и предложить визит", "Согласовать время визита и показать сообщение с учебным кодом", "Приёмщик проверяет товар и оформляет подтверждённую операцию", "Посмотреть условный результат; реальное начисление: 0 ₽"].map((item, i) => <li key={item} className={practiceStep > i ? "text-emerald-300" : i === practiceStep ? "font-semibold text-amber-100" : "text-[#999184]"}>{practiceStep > i ? "✓ " : "• "}{item}</li>)}</ol>
       <button type="button" className={action + " mt-4"} onClick={() => setPracticeStep(step => step === 4 ? 0 : step + 1)}>{practiceStep === 4 ? "Повторить обучение" : "Следующий учебный шаг"}</button>
       {practiceStep === 4 && <p className="mt-3 text-sm text-emerald-300" role="status">Учебный цикл завершён. Теперь создайте настоящую заявку в существующем разделе кабинета, когда будете готовы.</p>}
     </div>
 
-    {props.referralProgram ? <PartnerReferralHub data={props.referralProgram} /> : props.inviteUrl && <div className={panel}>
+    {props.referralProgram ? <PartnerReferralHub data={props.referralProgram} onQueryChange={props.onReferralQueryChange} /> : props.inviteUrl && <div className={panel}>
       <h2 className="text-xl font-semibold">Пригласить партнёра</h2>
       <p className={muted}>{money(props.tariffs.referralBonus)} после трёх проверенных выкупов устройств приглашённым партнёром. Регистрация сама по себе не даёт бонуса.</p>
       <label className="mt-4 block text-sm">Ваша ссылка<input readOnly value={props.inviteUrl} className="mt-1 w-full rounded-xl border border-[#57503e] bg-[#24211b] p-3" /></label>
