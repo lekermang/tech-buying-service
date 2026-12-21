@@ -18,12 +18,25 @@ export type ReferralRow = {
   /** Omitted by the server unless the direct invitee gave explicit revocable contact permission. */
   contactPhone?: string | null;
 };
+export type ReferralFilter = "all" | "qualified" | "pending";
+export type ReferralQuery = { page:number; pageSize:number; filter:ReferralFilter; search:string };
+export type ReferralPage = ReferralQuery & { totalAll:number; totalQualified:number; totalMatching:number };
+export function referralPageInfo(p:ReferralPage) {
+  if (![p.page,p.pageSize,p.totalAll,p.totalQualified,p.totalMatching].every(Number.isSafeInteger)
+      || p.page<1 || p.pageSize<1 || p.pageSize>100 || p.totalAll<0 || p.totalMatching<0
+      || p.totalQualified<0 || p.totalQualified>p.totalAll || p.totalMatching>p.totalAll) return null;
+  const pages=Math.max(1,Math.ceil(p.totalMatching/p.pageSize));
+  if (p.page>pages) return null;
+  return {pages,from:p.totalMatching===0?0:(p.page-1)*p.pageSize+1,
+    to:Math.min(p.page*p.pageSize,p.totalMatching), hasPrevious:p.page>1,hasNext:p.page<pages};
+}
 export type ReferralProgramView = {
   enabled: boolean;
   link: string;
   rateBps: number;
   starterBonusKopecks: number;
   rows: readonly ReferralRow[];
+  page?: ReferralPage; // server page for large teams; totals are independent of loaded rows
   totalReferralKopecks: number;
   monthReferralKopecks: number;
   availableReferralKopecks: number;
