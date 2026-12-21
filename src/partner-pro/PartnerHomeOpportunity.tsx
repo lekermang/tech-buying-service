@@ -19,11 +19,13 @@ type HomeProps = {
   canCreateLead: boolean; referralEnabled:boolean; referralRateBps:number;
   onCreateLead: (kind?: Kind)=>void; onOpenLeads:()=>void; onOpenReferrals:()=>void; onOpenGoal:()=>void;
   salesEnabled?: boolean; onOpenSales?:()=>void;
+  salesReferralEnabled?: boolean;
 };
 type LandingProps = {
   tariffs: Tariffs; referralEnabled:boolean; referralRateBps:number;
   /** Existing approved photograph from the recruitment page, not a random product image. */
   heroImageSrc?:string; onSignup?:()=>void; salesEnabled?:boolean;
+  salesReferralEnabled?: boolean;
 };
 /** Existing /partner dashboard hero only. All displayed balances come from canonical server DTO. */
 export function PartnerHomeOpportunity(props:HomeProps) {
@@ -59,7 +61,7 @@ export function PartnerHomeOpportunity(props:HomeProps) {
     <WorkOpportunities tariffs={tariffs} create={props.canCreateLead ? props.onCreateLead:undefined} />
     <EasyWorkflow/>
     <IncomeExamples tariffs={tariffs} referralEnabled={props.referralEnabled} rateBps={props.referralRateBps}/>
-    <ReferralOpportunity tariffs={tariffs} referralEnabled={props.referralEnabled} rateBps={props.referralRateBps} onAction={props.onOpenReferrals}/>
+    <ReferralOpportunity tariffs={tariffs} referralEnabled={props.referralEnabled} rateBps={props.referralRateBps} salesReferralEnabled={props.salesReferralEnabled} onAction={props.onOpenReferrals}/>
   </section>;
 }
 export function EasyWorkflow() {
@@ -127,10 +129,11 @@ export function IncomeExamples({tariffs,referralEnabled,rateBps}:{tariffs:Tariff
     </div>
   </section>;
 }
-export function ReferralOpportunity({tariffs,referralEnabled,rateBps,onAction}:{tariffs:Tariffs;referralEnabled:boolean;rateBps:number;onAction?:()=>void}) {
+export function ReferralOpportunity({tariffs,referralEnabled,rateBps,salesReferralEnabled,onAction}:{tariffs:Tariffs;referralEnabled:boolean;rateBps:number;salesReferralEnabled?:boolean;onAction?:()=>void}) {
   return <section className="rounded-2xl border border-[#665238] bg-gradient-to-br from-[#34291a] to-[#191713] p-5 text-[#f4efe6] sm:p-7">
     <div className="flex flex-wrap items-start gap-4"><div className="rounded-xl border border-[#6e5937] bg-[#3a2e1d] p-3"><Users size={28} className="text-[#e6bd67]"/></div><div className="min-w-[220px] flex-1"><h2 className="text-xl font-semibold sm:text-2xl">Одна ссылка. Сколько угодно приглашений.</h2><p className={"mt-2 "+muted}>Можно пригласить 10, 100 или даже 1 000 человек. За регистрацию денег нет: бонус только за выполненные условия каждым прямым приглашённым.</p>
     <p className="mt-4 text-lg font-semibold text-[#efca7b]">{money(tariffs.referralBonus)} после первых 3 подтверждённых выкупов{referralEnabled?" + "+ratePercent(rateBps)+" от дальнейших подтверждённых собственных комиссий":""}.</p>
+    {referralEnabled&&salesReferralEnabled&&<p className={"mt-2 "+muted}>Включая заработок приглашённых на продажах новой техники. Процент выплачивает компания, а не приглашённый партнёр.</p>}
     <p className={"mt-2 "+muted}>Помогайте новым партнёрам освоиться, не нужно вкладывать деньги. Никаких процентов с чужих бонусов, второго уровня или спама.</p>
     {onAction?<button type="button" onClick={onAction} className={button+" mt-4"}>Моя команда <ArrowRight size={18}/></button>:<a href="/partner?signup=1" className={button+" mt-4"}>Стать партнёром <ArrowRight size={18}/></a>}</div></div>
   </section>;
@@ -151,7 +154,7 @@ export function PartnerLandingOpportunity(props:LandingProps) {
     <WorkOpportunities tariffs={props.tariffs} signup/>
     <EasyWorkflow/>
     <IncomeExamples tariffs={props.tariffs} referralEnabled={props.referralEnabled} rateBps={props.referralRateBps}/>
-    <ReferralOpportunity tariffs={props.tariffs} referralEnabled={props.referralEnabled} rateBps={props.referralRateBps}/>
+    <ReferralOpportunity tariffs={props.tariffs} referralEnabled={props.referralEnabled} rateBps={props.referralRateBps} salesReferralEnabled={props.salesReferralEnabled}/>
   </div>;
 }
 /** Homepage CTA. Keep the actual commerce main page focused on customers. */
