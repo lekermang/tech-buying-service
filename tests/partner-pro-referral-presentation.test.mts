@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { qualificationProgress, ratePercent, phoneHref, moneyKopecks, ratioPercent } from "../src/partner-pro/referralPresentation.ts";
+import { qualificationProgress, ratePercent, phoneHref, moneyKopecks, ratioPercent, referralPageInfo } from "../src/partner-pro/referralPresentation.ts";
 
 test("qualification progress 0 to 3 without fabricated values",()=>{
   assert.equal(qualificationProgress(0),0);
@@ -26,4 +26,11 @@ test("currency preserves kopecks",()=>{
 test("zero denominators do not show fabricated conversion",()=>{
   assert.equal(ratioPercent(0,0),"—");
   assert.equal(ratioPercent(3,10),"30%");
+});
+test("1000 invitations paginated without changing overall totals",()=>{
+  const base={page:1,pageSize:25,filter:"all" as const,search:"",totalAll:1000,totalMatching:1000,totalQualified:300};
+  assert.deepEqual(referralPageInfo(base),{pages:40,from:1,to:25,hasPrevious:false,hasNext:true});
+  assert.deepEqual(referralPageInfo({...base,page:40}),{pages:40,from:976,to:1000,hasPrevious:true,hasNext:false});
+  assert.equal(referralPageInfo({...base,page:41}),null);
+  assert.deepEqual(referralPageInfo({...base,totalMatching:0}),{pages:1,from:0,to:0,hasPrevious:false,hasNext:false});
 });
