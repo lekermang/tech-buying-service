@@ -35,6 +35,7 @@ export function PartnerReferralHub({ data, onQueryChange }: { data: ReferralProg
     <div className={box}>
       <h3 className="font-semibold">{moneyKopecks(data.starterBonusKopecks)} за первые 3 выкупа {data.enabled ? "· затем " + ratePercent(data.rateBps) : ""}</h3>
       <p className="mt-2 text-sm leading-relaxed text-[#b8b2a7]">{data.enabled ? "Компания доплачивает процент от следующих подтверждённых собственных комиссий прямого приглашённого. Его заработок не уменьшается. Без оплаты за регистрацию, многоуровневых начислений и гарантии дохода." : "Дополнительный процент пока не активирован владельцем. Действуют только подтверждённые условия программы."}</p>
+      {data.enabled&&data.salesReferralEnabled&&<p className="mt-2 rounded-lg border border-[#645537] p-3 text-sm text-[#ead39e]">Продажи тоже учитываются после 3 выкупов: если приглашённый заработал 2 900 ₽ на оплаченной и выданной продаже, ваша дополнительная выплата при ставке 3% — 87 ₽. Его комиссия остаётся полной.</p>}
       <label className="mt-3 block text-sm">Ваша постоянная ссылка<input readOnly value={data.link} className="mt-1 block w-full rounded-lg border border-[#645537] bg-[#27231a] p-3 text-sm"/></label>
       <button type="button" className={button+" mt-2"} onClick={()=>copy(data.link)}>Скопировать ссылку</button>
     </div>
@@ -54,6 +55,7 @@ export function PartnerReferralHub({ data, onQueryChange }: { data: ReferralProg
         <div className="grid grid-cols-2 gap-2 text-sm">
           <div><span className="text-[#b8b2a7]">Стартовый бонус</span><strong className="block">{moneyKopecks(row.starterBonusKopecks)} · {starter[row.starterState]}</strong></div>
           <div><span className="text-[#b8b2a7]">Бонус от сделок</span><strong className="block">{moneyKopecks(row.continuationBonusKopecks)}</strong></div>
+          {typeof row.saleContinuationBonusKopecks==="number"&&<div><span className="text-[#b8b2a7]">Из них с продаж</span><strong className="block">{moneyKopecks(row.saleContinuationBonusKopecks)}</strong></div>}
           <div><span className="text-[#b8b2a7]">Следующие сделки</span><strong className="block">{row.subsequentPaidDeals}</strong></div>
           <div><span className="text-[#b8b2a7]">База процента</span><strong className="block">{moneyKopecks(row.eligibleBaseKopecks)}</strong></div>
         </div>
