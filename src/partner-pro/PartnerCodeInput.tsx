@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { isVisitCode } from "./partnerSupport";
 
 export type LeadPreview = {
-  leadId: string; direction: "buyback" | "repair" | "gold";
+  leadId: string; direction: "buyback" | "repair" | "gold" | "sale";
   title: string; managerLabel: string; scheduledLabel: string;
 };
 /** Mount within existing Staff form. The parent owns draft binding and normal transaction commit. */
