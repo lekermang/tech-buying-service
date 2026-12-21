@@ -182,7 +182,6 @@ export default function SellerForm({ onSubmitted }: { onSubmitted: (token: strin
     if (d.category && !productCategoryName) setProductCategoryName(d.category);
     if (d.condition && !productCondition) setProductCondition(d.condition);
     if (d.description && !description) setDescription(d.description);
-    if (d.price_hint && !price) setPrice(String(d.price_hint));
     toast.success("ИИ заполнил поля");
   };
 

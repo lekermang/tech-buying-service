@@ -19,7 +19,7 @@ export function GoalModal({
   const [emoji, setEmoji] = useState(goal?.emoji ?? "🎯");
   const [color, setColor] = useState(goal?.color ?? "#FFD700");
   const [deadline, setDeadline] = useState(goal?.deadline?.slice(0, 10) ?? "");
-  const [autoSave, setAutoSave] = useState(goal?.auto_save_percent ? String(goal.auto_save_percent) : "0");
+  const [autoSave] = useState(goal?.auto_save_percent ? String(goal.auto_save_percent) : "0");
   const [status, setStatus] = useState(goal?.status ?? "active");
   // Начальный депозит — только при создании
   const [initDeposit, setInitDeposit] = useState("");

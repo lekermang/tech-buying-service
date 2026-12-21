@@ -24,6 +24,7 @@ interface Props {
   year: string; setYear: (v: string) => void;
   condition: string; setCondition: (v: string) => void;
   kit: string; setKit: (v: string) => void;
+  battery: string; setBattery: (v: string) => void;
   notes: string; setNotes: (v: string) => void;
   loading: boolean;
   photoLoading: boolean;
@@ -36,7 +37,7 @@ interface Props {
 export default function EvaluatorForm({
   model, setModel, brand, setBrand, category, setCategory,
   storage, setStorage, year, setYear, condition, setCondition,
-  kit, setKit, notes, setNotes,
+  kit, setKit, battery, setBattery, notes, setNotes,
   loading, photoLoading, photoHint, error,
   onEvaluate, onPhoto,
 }: Props) {
@@ -203,6 +204,12 @@ export default function EvaluatorForm({
 
         {/* Дефекты */}
         <div>
+          <label className="block text-xs text-white/60 mb-3">
+            Остаточная ёмкость АКБ, % (если известна)
+            <input value={battery} inputMode="numeric" maxLength={3}
+              onChange={e => setBattery(e.target.value.replace(/[^0-9]/g, ""))}
+              className="block mt-1 w-full rounded-xl bg-white/5 px-3 py-2 text-sm text-white" />
+          </label>
           <label className="block font-roboto text-[10px] uppercase tracking-widest mb-1.5" style={{ color: "rgba(255,255,255,0.38)" }}>
             Дефекты / особенности
           </label>
@@ -223,7 +230,7 @@ export default function EvaluatorForm({
           </div>
         )}
 
-        <button onClick={onEvaluate} disabled={loading}
+        <button onClick={onEvaluate} disabled={loading || photoLoading}
           className="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-oswald font-bold uppercase tracking-wide text-black transition-all active:scale-95 disabled:opacity-50"
           style={{
             background: "linear-gradient(135deg, #FFE34D, #FFD700)",
@@ -231,7 +238,7 @@ export default function EvaluatorForm({
           }}
         >
           {loading
-            ? <><Icon name="Loader" size={18} className="animate-spin" /> Анализирую рынок...</>
+            ? <><Icon name="Loader" size={18} className="animate-spin" /> Проверяю продажи...</>
             : <><Icon name="TrendingUp" size={18} /> Оценить стоимость</>
           }
         </button>

@@ -79,7 +79,7 @@ function StaffInner() {
       .then(r => r.json())
       .then(d => {
         if (d.id) { setAuthed(true); setEmpName(d.full_name); setEmpRole(d.role); }
-        else { localStorage.removeItem("employee_token"); setToken(""); }
+        else { sessionStorage.removeItem("sl_eval_verified_v1"); localStorage.removeItem("employee_token"); setToken(""); }
       })
       .catch(() => {});
     return () => ctrl.abort();
@@ -222,10 +222,7 @@ function StaffInner() {
     if (!pinStage) return;
     if (!/^\d{4,8}$/.test(pinValue)) { setPinError("PIN — 4–8 цифр"); return; }
     if (!pinStage.pin_set) {
-      if (pinStage.role === "owner" && pinValue !== "231189") {
-        setPinError("Неверный PIN владельца"); return;
-      }
-      if (pinStage.role !== "owner" && pinValue !== pinConfirm) {
+      if (pinValue !== pinConfirm) {
         setPinError("PIN-коды не совпадают"); return;
       }
     }
@@ -265,7 +262,7 @@ function StaffInner() {
   };
 
   const logout = () => {
-    localStorage.removeItem("employee_token"); localStorage.removeItem("employee_name"); localStorage.removeItem("employee_role");
+    sessionStorage.removeItem("sl_eval_verified_v1"); localStorage.removeItem("employee_token"); localStorage.removeItem("employee_name"); localStorage.removeItem("employee_role");
     setToken(""); setAuthed(false); setEmpName(""); setEmpRole("");
     toast.info("Вы вышли из системы");
   };

@@ -33,7 +33,7 @@ export default function LaborPricesTab({
   const [prices, setPrices] = useState<LaborPrice[]>([]);
   const [edited, setEdited] = useState<Record<string, string>>({});
   const [markup, setMarkup] = useState("0");
-  const [extras, setExtras] = useState<ExtraWork[]>([]);
+  const [, setExtras] = useState<ExtraWork[]>([]);
   const [editedExtras, setEditedExtras] = useState<ExtraWork[]>([]);
   const [deletedExtraIds, setDeletedExtraIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);

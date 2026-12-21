@@ -56,7 +56,7 @@ export default function EvaluatorHeader({ history, showHistory, onToggleHistory,
               WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text",
             }}>ИИ Оценщик</div>
             <div className="font-roboto text-[10px]" style={{ color: "rgba(255,255,255,0.3)" }}>
-              Авито · База ломбарда · GPT-4o
+              Проверенные продажи · Распознавание фото
             </div>
           </div>
           <button onClick={onToggleHistory}

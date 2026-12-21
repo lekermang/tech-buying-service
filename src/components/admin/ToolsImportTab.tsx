@@ -17,7 +17,7 @@ interface ToolsImportTabProps {
 const ToolsImportTab = ({ token }: ToolsImportTabProps) => {
   const [count, setCount] = useState<number | null>(null);
   const [preview, setPreview] = useState<Preview[]>([]);
-  const [hasCredentials, setHasCredentials] = useState(false);
+  const [, setHasCredentials] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; imported?: number; error?: string } | null>(null);

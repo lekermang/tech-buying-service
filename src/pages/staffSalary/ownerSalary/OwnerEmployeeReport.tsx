@@ -4,6 +4,9 @@ import { SALARY_URL } from "@/pages/staff.types";
 import { isoLocal, startOfMonth, endOfMonth } from "./ownerSalaryTypes";
 import { buildReportHtml, openPdf, type Report, type ReportDay } from "./ownerReportPdf";
 
+type SalesSummary = { name: string; count: number; revenue: number; profit: number };
+type Sale = { title: string; date: string; profit: number; purchased_by?: string };
+
 const rub = (n: number | null | undefined) => `${Number(n || 0).toLocaleString("ru-RU")} ₽`;
 const fmtDate = (s: string) => {
   const [y, m, d] = s.split("-");
@@ -247,7 +250,7 @@ export default function OwnerEmployeeReport({ employeeId, token, initialMonth }:
                 <div className="text-white/50">прибыль {rub(a.alien_purchase_sales.profit)}</div>
               </div>
             </div>
-            {a.alien_sources.map(s => (
+            {a.alien_sources.map((s: SalesSummary & {cost: number}) => (
               <div key={s.name} className="flex justify-between text-xs font-roboto py-1 border-t border-white/5">
                 <span className="text-white/80">{s.name}</span>
                 <span className="text-white/60">{s.count} шт. · закуп {rub(s.cost)} → продано {rub(s.revenue)} · <b className={s.profit < 0 ? "text-red-400" : "text-green-400"}>{rub(s.profit)}</b></span>
@@ -257,7 +260,7 @@ export default function OwnerEmployeeReport({ employeeId, token, initialMonth }:
           </Block>
 
           <Block title="Его закупки — кто продал">
-            {a.my_purchases_sold_in_period.by_whom.map(w => (
+            {a.my_purchases_sold_in_period.by_whom.map((w: SalesSummary) => (
               <div key={w.name} className="flex justify-between text-xs font-roboto py-1 border-t border-white/5 first:border-0">
                 <span className="text-white/80">{w.name}</span>
                 <span className="text-white/60">{w.count} шт. · выручка {rub(w.revenue)} · прибыль <b className="text-green-400">{rub(w.profit)}</b></span>
@@ -267,7 +270,7 @@ export default function OwnerEmployeeReport({ employeeId, token, initialMonth }:
           </Block>
 
           <Block title="По категориям">
-            {a.categories.map(c => (
+            {a.categories.map((c: SalesSummary) => (
               <div key={c.name} className="flex justify-between text-xs font-roboto py-1 border-t border-white/5 first:border-0">
                 <span className="text-white/80">{c.name}</span>
                 <span className="text-white/60">{c.count} шт. · {rub(c.revenue)} · <b className={c.profit < 0 ? "text-red-400" : "text-green-400"}>{rub(c.profit)}</b></span>
@@ -278,7 +281,7 @@ export default function OwnerEmployeeReport({ employeeId, token, initialMonth }:
           {(a.loss_sales.length > 0 || a.top_sales.length > 0) && (
             <div className="grid sm:grid-cols-2 gap-3">
               <Block title="Топ-5 по прибыли">
-                {a.top_sales.map((t, i) => (
+                {a.top_sales.map((t: Sale, i: number) => (
                   <div key={i} className="text-xs font-roboto py-1 flex justify-between gap-2">
                     <span className="text-white/80 truncate">{fmtDate(t.date).slice(0, 5)} · {t.title}</span>
                     <b className="text-green-400">{rub(t.profit)}</b>
@@ -287,7 +290,7 @@ export default function OwnerEmployeeReport({ employeeId, token, initialMonth }:
               </Block>
               <Block title={`Убыточные продажи (${a.loss_sales.length})`}>
                 {a.loss_sales.length === 0 && <div className="text-white/40 text-xs">Нет</div>}
-                {a.loss_sales.map((t, i) => (
+                {a.loss_sales.map((t: Sale, i: number) => (
                   <div key={i} className="text-xs font-roboto py-1 flex justify-between gap-2">
                     <span className="text-white/80 truncate">{fmtDate(t.date).slice(0, 5)} · {t.title} <span className="text-white/40">({t.purchased_by})</span></span>
                     <b className="text-red-400">{rub(t.profit)}</b>
@@ -303,7 +306,7 @@ export default function OwnerEmployeeReport({ employeeId, token, initialMonth }:
               <div>Начислено: <b className="text-white">{rub(a.discipline.earned)}</b> · выплачено: <b className="text-white">{rub(a.discipline.paid)}</b></div>
               <div className={a.discipline.days_not_entered.length ? "text-red-300" : "text-green-300"}>
                 {a.discipline.days_not_entered.length
-                  ? `Дни с операциями, но без внесения: ${a.discipline.days_not_entered.map(x => fmtDate(x).slice(0, 5)).join(", ")}`
+                  ? `Дни с операциями, но без внесения: ${a.discipline.days_not_entered.map((x: string) => fmtDate(x).slice(0, 5)).join(", ")}`
                   : "Во все дни с операциями смена внесена"}
               </div>
             </div>

@@ -75,7 +75,7 @@ def handler(event: dict, context) -> dict:
 def _cash_get_employee(cur, token: str):
     cur.execute(
         f"SELECT id, role, full_name FROM {SCHEMA}.employees "
-        "WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true",
+        "WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending=false",
         (token,),
     )
     row = cur.fetchone()

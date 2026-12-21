@@ -71,7 +71,7 @@ def get_employee(token: str):
     if not token:
         return None
     conn = get_conn(); cur = conn.cursor()
-    cur.execute(f"SELECT id, full_name, role FROM {SCHEMA}.employees WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true", (token,))
+    cur.execute(f"SELECT id, full_name, role FROM {SCHEMA}.employees WHERE auth_token=%s AND token_expires_at>NOW() AND is_active=true AND pin_pending=false", (token,))
     row = cur.fetchone(); cur.close(); conn.close()
     return {'id': row[0], 'full_name': row[1], 'role': row[2]} if row else None
 

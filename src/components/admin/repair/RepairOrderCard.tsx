@@ -2,7 +2,6 @@ import { useState } from "react";
 import Icon from "@/components/ui/icon";
 import { Order, EditForm, STATUSES, statusInfo, fmt, inp, lbl } from "./repairTypes";
 
-const DELETE_PASSWORD = "231189";
 
 const STATUS_LABEL: Record<string, string> = {
   accepted:      "Принят мастером",
@@ -368,21 +367,21 @@ export default function RepairOrderCard({
                     <div className="flex items-center gap-1">
                       <input
                         autoFocus
-                        type="password"
+                        inputMode="numeric"
                         value={deletePass}
                         onChange={e => { setDeletePass(e.target.value); setDeleteError(false); }}
                         onKeyDown={e => {
                           if (e.key === "Enter") {
-                            if (deletePass === DELETE_PASSWORD) { onDelete(o.id); setShowDeletePrompt(false); }
+                            if (deletePass.trim() === String(o.id)) { onDelete(o.id); setShowDeletePrompt(false); }
                             else setDeleteError(true);
                           }
                           if (e.key === "Escape") { setShowDeletePrompt(false); setDeletePass(""); }
                         }}
-                        placeholder="Пароль"
+                        placeholder={`Введите ID ${o.id}`}
                         className={`font-roboto text-[10px] w-20 px-2 py-1.5 bg-[#111] border ${deleteError ? "border-red-500" : "border-red-500/40"} text-white outline-none`}
                       />
                       <button onClick={() => {
-                        if (deletePass === DELETE_PASSWORD) { onDelete(o.id); setShowDeletePrompt(false); }
+                        if (deletePass.trim() === String(o.id)) { onDelete(o.id); setShowDeletePrompt(false); }
                         else setDeleteError(true);
                       }} className="font-roboto text-[10px] px-2 py-1.5 border border-red-500/50 text-red-400 hover:bg-red-500/20 transition-colors">
                         <Icon name="Check" size={11} />
