@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, BadgeCheck, CalendarDays, Gem, Smartphone, Users, Wrench, Laptop, Copy, CheckCircle2 } from "lucide-react";
+import { ArrowRight, BadgeCheck, CalendarDays, Gem, Smartphone, Users, Wrench, Laptop, Copy, CheckCircle2, ShoppingBag } from "lucide-react";
 import { WORK_CARDS, EASY_STEPS, estimateOwnDeals, estimateReferralScenario, type ScenarioCounts } from "./partnerHomeContent";
 import { money, rateLabel, type Kind, type Tariffs } from "./partnerSupport";
 import { moneyKopecks, ratePercent } from "./referralPresentation";
@@ -18,11 +18,12 @@ type HomeProps = {
   tariffs: Tariffs; snapshot: HomeSnapshot; firstName?: string; 
   canCreateLead: boolean; referralEnabled:boolean; referralRateBps:number;
   onCreateLead: (kind?: Kind)=>void; onOpenLeads:()=>void; onOpenReferrals:()=>void; onOpenGoal:()=>void;
+  salesEnabled?: boolean; onOpenSales?:()=>void;
 };
 type LandingProps = {
   tariffs: Tariffs; referralEnabled:boolean; referralRateBps:number;
   /** Existing approved photograph from the recruitment page, not a random product image. */
-  heroImageSrc?:string; onSignup?:()=>void;
+  heroImageSrc?:string; onSignup?:()=>void; salesEnabled?:boolean;
 };
 /** Existing /partner dashboard hero only. All displayed balances come from canonical server DTO. */
 export function PartnerHomeOpportunity(props:HomeProps) {
@@ -54,6 +55,7 @@ export function PartnerHomeOpportunity(props:HomeProps) {
         </div>
       </div>
     </div>
+    {props.salesEnabled&&props.onOpenSales&&<SalesOpportunity onOpen={props.onOpenSales}/>}
     <WorkOpportunities tariffs={tariffs} create={props.canCreateLead ? props.onCreateLead:undefined} />
     <EasyWorkflow/>
     <IncomeExamples tariffs={tariffs} referralEnabled={props.referralEnabled} rateBps={props.referralRateBps}/>
@@ -145,6 +147,7 @@ export function PartnerLandingOpportunity(props:LandingProps) {
         {props.heroImageSrc && <img src={props.heroImageSrc} alt="Партнёр Скупка24 общается с клиентом" className="max-h-[390px] w-full rounded-2xl object-cover" />}
       </div>
     </section>
+    {props.salesEnabled&&<SalesOpportunity/>}
     <WorkOpportunities tariffs={props.tariffs} signup/>
     <EasyWorkflow/>
     <IncomeExamples tariffs={props.tariffs} referralEnabled={props.referralEnabled} rateBps={props.referralRateBps}/>
@@ -157,5 +160,19 @@ export function PartnerHomepageBanner({tariffs}:{tariffs:Tariffs}) {
     <h2 className="text-2xl font-semibold">Зарабатывайте вместе со Скупка24</h2><p className={"mt-2 "+muted}>Приводите клиентов на выкуп техники, ремонт и оценку золота. Проверку и сделку проводим мы.</p>
     <p className="mt-3 text-sm font-semibold text-[#efca7b]">Apple {rateLabel(tariffs.apple)} · ремонт {rateLabel(tariffs.repair)} · золото {rateLabel(tariffs.gold)}</p>
     <a className={button+" mt-4"} href="/rabota-partner">Как начать зарабатывать <ArrowRight size={18}/></a>
+  </section>;
+}
+
+/** Use only when the owner enables sales and real catalog integration is ready. */
+export function SalesOpportunity({onOpen}:{onOpen?:()=>void}){
+  return <section className="rounded-2xl border border-[#665238] bg-gradient-to-br from-[#32271a] to-[#191713] p-5 text-[#f4efe6] sm:p-7">
+    <div className="flex flex-wrap items-start gap-4"><div className="rounded-xl border border-[#6e5937] bg-[#3a2e1d] p-3"><ShoppingBag size={30} className="text-[#e6bd67]"/></div>
+      <div className="min-w-[220px] flex-1"><h2 className="text-xl font-semibold sm:text-2xl">Зарабатывайте с продаж новой техники</h2><p className={"mt-2 "+muted}>В каталоге найдите товар, назначьте свою цену не ниже минимума, скопируйте объявление и запишите покупателя на получение. Оплату и выдачу проведём мы.</p>
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {[["Минимум магазина","46 100 ₽"],["Ваша цена","49 000 ₽"],["Ваш заработок","2 900 ₽"]].map(([label,value])=><div key={label} className="rounded-xl border border-[#665238] bg-[#201b14] p-3"><span className="text-xs text-[#b8b2a7]">{label}</span><strong className="mt-1 block text-lg text-[#efca7b]">{value}</strong></div>)}
+      </div>
+      <p className={"mt-2 "+muted}>Учебный пример. Доход только с фактически оплаченной и выданной продажи. Без закупки товара и вложений.</p>
+      {onOpen?<button type="button" className={button+" mt-4"} onClick={onOpen}>Открыть каталог продаж <ArrowRight size={18}/></button>:<a className={button+" mt-4"} href="/partner?signup=1">Стать партнёром <ArrowRight size={18}/></a>}
+      </div></div>
   </section>;
 }
