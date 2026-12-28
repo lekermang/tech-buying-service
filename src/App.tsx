@@ -6,6 +6,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { AtomHost } from "./atom/Host";
 import GrainOverlay from "@/components/fx/GrainOverlay";
 import FunReaction from "@/components/FunReaction";
 
@@ -34,6 +35,7 @@ const safeLazy = <P extends object>(factory: () => Promise<{ default: ComponentT
     })
   );
 
+const Atom = safeLazy(() => import("./atom/Workspace"));
 const Index = safeLazy(() => import("./pages/Index"));
 const Admin = safeLazy(() => import("./pages/Admin"));
 const Cabinet = safeLazy(() => import("./pages/Cabinet"));
@@ -159,9 +161,11 @@ const App = () => {
       <Sonner />
       <FunReaction />
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AtomHost />
         <GrainOverlay />
         <Suspense fallback={null}>
           <Routes>
+            <Route path="/atom" element={<Atom />} />
             <Route path="/" element={<Index />} />
             <Route path="/TopGold" element={<Index goldOpen />} />
             <Route path="/admin" element={<Admin />} />

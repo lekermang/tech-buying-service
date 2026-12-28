@@ -23,6 +23,7 @@ const CookieBanner = () => {
   return (
     // На мобайл — над sticky bar + safe-area; на десктопе — просто снизу
     <div
+      data-atom-offset="cookie"
       className="fixed left-0 right-0 z-[60] flex justify-center px-3 pointer-events-none md:bottom-5"
       style={{ bottom: "calc(68px + env(safe-area-inset-bottom, 0px) + 8px)" }}
     >

@@ -27,9 +27,9 @@ const TYPE_CFG: Record<string, { l: string; icon: string; color: string }> = {
   writeoff: { l: "Списание", icon: "Trash2", color: "text-orange-300" },
 };
 
-export default function SLOperations({ token, myRole }: { token: string; myRole?: string }) {
+export default function SLOperations({ token, myRole, salesOnly }: { token: string; myRole?: string; salesOnly?: boolean }) {
   const [ops, setOps] = useState<SLOperation[]>([]);
-  const [type, setType] = useState("");
+  const [type, setType] = useState(salesOnly ? "sell" : "");
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [msg, setMsg] = useState<string | null>(null);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Icon from "@/components/ui/icon";
 import { ymGoal, Goals } from "@/lib/ym";
+import { AtomOrb } from "@/atom/Orb";
 import MagneticButton from "@/components/fx/MagneticButton";
 
 interface HeroLeftProps {
@@ -65,11 +66,12 @@ export default function HeroLeft({ onOpenModal }: HeroLeftProps) {
 
   return (
     <div className="flex flex-col">
+      <AtomOrb size="hero" />
 
-      {/* Бейдж «24/7» с настоящей пульсирующей точкой онлайн */}
+      {/* Бейдж сервиса */}
       <div className="inline-flex items-center gap-2 bg-gradient-to-r from-[#FFD700]/15 to-[#FFD700]/5 border border-[#FFD700]/40 px-3.5 py-1.5 mb-5 md:mb-6 self-start rounded-full shadow-[0_0_24px_rgba(255,215,0,0.1)]">
         <span className="online-dot" />
-        <span className="font-roboto text-[11px] md:text-xs text-[#FFD700] uppercase tracking-[0.25em] font-semibold">Работаем 24/7 без выходных</span>
+        <span className="font-roboto text-[11px] md:text-xs text-[#FFD700] uppercase tracking-[0.25em] font-semibold">Премиум-сервис в Калуге</span>
       </div>
 
       {/* Продающий заголовок */}

@@ -1,0 +1,334 @@
+.atom-desk {
+  --gold: #ffd456;
+  --ink: #faf8f3;
+  --gutter: clamp(14px, 4vw, 36px);
+  --room: min(800px, 100%);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 30%, #17181b, transparent 65%), #0a0a0c;
+  color: var(--ink);
+  color-scheme: dark;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  padding: env(safe-area-inset-top, 0px) var(--gutter) max(16px, env(safe-area-inset-bottom, 0px));
+}
+.atom-desk :is(header, footer, .atom-body) {
+  width: var(--room);
+}
+.atom-desk :is(header, footer) {
+  flex: none;
+}
+.atom-desk header {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  padding: 16px 0;
+}
+.atom-desk h1 {
+  text-align: center;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: 0.3em;
+  padding-left: 0.3em;
+  margin: 0;
+}
+.atom-desk button:not(.s24-orb),
+.atom-desk header a {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: none;
+  color: #dfdfe5;
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+.atom-desk button:not(.s24-orb) svg,
+.atom-desk header a svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.75;
+}
+.atom-desk :is(button, a):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.atom-desk button:disabled:not(.s24-orb) {
+  opacity: 0.42;
+  cursor: default;
+}
+.atom-desk :is(button:not(:disabled, .s24-orb), a):hover {
+  background: #ffffff14;
+  color: var(--ink);
+}
+.atom-body {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.atom-stage {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+  position: relative;
+}
+.atom-stage p {
+  font-size: 14px;
+  color: #b8b8c2;
+  font-weight: 400;
+  text-align: center;
+  letter-spacing: 0.01em;
+}
+.atom-stage .s24-orb {
+  --atom-side: 72px;
+}
+.is-new .atom-stage {
+  flex: 1;
+  flex-direction: column;
+  gap: clamp(6px, 2vh, 28px);
+  justify-content: center;
+  padding-bottom: 5vh;
+  min-height: 0;
+}
+.is-new .atom-stage .s24-orb {
+  --atom-side: clamp(132px, min(78vw, 48dvh), 416px);
+}
+.is-new .atom-stage p {
+  font-size: clamp(15px, 3.8vw, 17px);
+}
+.is-new .atom-stage:before {
+  content: "";
+  position: absolute;
+  inset: 30% 5% 21%;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, #a6bad809, transparent 70%);
+}
+.atom-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 0;
+  scrollbar-width: thin;
+}
+.is-new .atom-log {
+  display: none;
+}
+.atom-log > div {
+  max-width: 92%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px 0;
+  margin: 6px 0 12px;
+}
+.atom-log .atom-user {
+  background: #252528;
+  border: 1px solid #ffffff0f;
+  border-radius: 22px 22px 4px 22px;
+  width: fit-content;
+  margin-left: auto;
+  padding: 12px 18px;
+}
+.atom-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-height: 68%;
+  min-height: 0;
+  flex: none;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.atom-photo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 70px;
+  width: 100%;
+  height: min(32dvh, 350px);
+  overflow: hidden;
+  background: #17171b;
+  border-radius: 20px;
+}
+.atom-photo img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.atom-photo button[aria-label] {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: #111b;
+  backdrop-filter: blur(8px);
+}
+.atom-strip,
+.atom-tools {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 6px;
+  overflow-x: auto;
+  flex: none;
+  scrollbar-width: thin;
+  padding: 5px;
+}
+.atom-preview {
+  position: relative;
+  flex: none;
+}
+.atom-preview button:first-child {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 2px solid transparent;
+}
+.atom-preview button[aria-pressed="true"] {
+  border-color: var(--gold);
+}
+.atom-preview img {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+.atom-preview button:last-child {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 20px;
+  height: 20px;
+  background: #2c2d34;
+  border: 1px solid #ffffff26;
+}
+.atom-preview button:last-child svg {
+  width: 14px !important;
+}
+.atom-tools button:last-child {
+  width: auto;
+  padding: 0 10px;
+  font-size: 14px;
+  border-radius: 20px;
+}
+.atom-desk footer {
+  padding-top: 12px;
+  padding-bottom: clamp(0px, 2dvh, 20px);
+}
+.atom-desk footer p {
+  font-size: 14px;
+  color: #ffca91;
+  padding: 0 6px 10px;
+}
+.atom-desk form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  position: relative;
+  border-radius: 29px;
+  border: 1px solid #ffffff21;
+  padding: 10px 12px;
+  background: linear-gradient(120deg, #1d1d21, #18181b);
+  box-shadow:
+    inset 0 1px #ffffff08,
+    0 16px 48px #0005;
+}
+.atom-desk form:focus-within {
+  border-color: #e1bd636e;
+}
+.atom-desk form button[type="button"] {
+  background: #ffffff0b;
+}
+.atom-desk textarea {
+  font: inherit;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  line-height: 24px;
+  padding: 9px 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  border: 0;
+  resize: none;
+  box-shadow: none;
+}
+.atom-desk textarea::placeholder {
+  color: #96969e;
+}
+.atom-desk button.atom-send[type="submit"] {
+  position: relative;
+  background: var(--gold);
+  color: #110f06;
+}
+.atom-desk button.atom-send:disabled {
+  opacity: 0.7;
+}
+.atom-desk .atom-send .atom-spinner {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  animation: atom-spin 0.8s linear infinite;
+}
+.atom-desk button.atom-send svg + svg {
+  width: 10px;
+  height: 10px;
+}
+@keyframes atom-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-height: 580px) {
+  .atom-desk header {
+    padding: 4px 0;
+  }
+  .atom-desk footer {
+    padding: 4px 0;
+  }
+  .atom-stage .s24-orb {
+    --atom-side: 48px;
+  }
+  .atom-editor {
+    gap: 0;
+  }
+  .atom-tools,
+  .atom-strip {
+    padding: 2px;
+  }
+  .atom-editor {
+    max-height: 78%;
+  }
+  .atom-desk:not(.is-new) .atom-body {
+    overflow-y: auto;
+  }
+  .atom-desk:not(.is-new) .atom-log:not(:empty) {
+    min-height: 70px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .atom-desk .atom-send .atom-spinner {
+    animation: none;
+  }
+}
+
+.atom-desk form textarea:focus {
+  box-shadow: none !important;
+}

@@ -5,6 +5,8 @@ import StaffThemeSettings from "../staffTheme/StaffThemeSettings";
 import { OfflineBanner } from "./StaffStatusBanners";
 import HolidayBanner from "@/components/holidays/HolidayBanner";
 import HolidayCornerDecor from "@/components/holidays/HolidayCornerDecor";
+import { StaffAtom } from "@/atom/Host";
+import { useAtomPage } from "@/atom/useAtomPage";
 import { canSeeAnalytics, type StaffTab } from "./staffConstants";
 import { FontApplier, TabErrorBoundary } from "./StaffPwa";
 import {
@@ -171,6 +173,30 @@ export function StaffMainLayout({
       ? ALL_TABS.slice(0, 8)        // Admin: первые 8
       : ALL_TABS.slice(0, 8);       // Staff/master: первые 8 (Заявки·День·Ремонт·Чат·Зарплата·Ищут·Клиенты·Ломбард)
 
+  const [requestedView, setRequestedView] = React.useState<"stock" | "sell" | "buy" | "labels" | null>(null);
+  const visible = isOwner ? ALL_TABS : TABS;
+  const blocked = !!pwModal || profileOpen || themeOpen;
+  useAtomPage({
+    details: () => ({
+      section: leadsPanelOpen ? "Заявки" : visible.find(t => t.k === tab)?.l ?? "Кабинет",
+      actions: visible.map(t => t.l),
+    }),
+    command: (_, action) => {
+      if (blocked || localStorage.getItem("employee_token") !== token) return "Войдите в кабинет.";
+      if (action?.kind === "closeLeads") { setLeadsPanelOpen(false); return "Готово."; }
+      if (!action || action.kind === "scroll") return null;
+      const target = action.kind === "staff" ? action.tab :
+        action.kind === "urgent" ? "repair" : action.kind === "shop" ? "smartlombard" : null;
+      const found = visible.find(item => item.k === target);
+      if (!found) return "Этот раздел недоступен.";
+      if (found.k !== "leads") setLeadsPanelOpen(false);
+      setRequestedView(action.kind === "shop" ? action.view : null);
+      if (action.kind === "urgent") setUrgentRepairTrigger(v => v + 1);
+      requestTab(found.k);
+      return "Открываю.";
+    },
+  });
+
   const initials = getInitials(empName);
 
   const roleColor =
@@ -183,6 +209,7 @@ export function StaffMainLayout({
       className="text-white flex flex-col relative overflow-x-hidden sber-theme"
       style={{ minHeight: "100dvh" }}
     >
+      <StaffAtom token={token} role={empRole} blocked={blocked} />
       <FontApplier />
 
       {themeOpen && <StaffThemeSettings onClose={() => setThemeOpen(false)} />}
@@ -253,7 +280,7 @@ export function StaffMainLayout({
             )}
             {tab === "gold"         && isOwnerOrAdmin && <GoldTab token={token} />}
             {tab === "employees"    && isOwnerOrAdmin && <EmployeesTab token={token} myRole={empRole} />}
-            {tab === "smartlombard" && <SmartLombardTab token={token} myRole={empRole} />}
+            {tab === "smartlombard" && <SmartLombardTab token={token} myRole={empRole} requestedView={requestedView} onHandled={setRequestedView} />}
             {tab === "avitopro"     && <AvitoProTab token={token} />}
             {tab === "salary"       && <SalaryTab role={empRole} token={token} employeeName={empName} />}
             {tab === "functions"    && isOwner && <StaffFunctionsTab token={token} />}
@@ -291,7 +318,7 @@ export function StaffMainLayout({
         roleColor={roleColor}
         isOwner={isOwner}
         unlocked={unlocked}
-        onRequestTab={requestTab}
+        onRequestTab={t => { setRequestedView(null); requestTab(t); }}
       />
 
       {/* Watcher заявок — без плавающей кнопки, панель управляется из навигации */}

@@ -1,0 +1,97 @@
+.s24-orb {
+  --atom-side: 100%;
+  display: block;
+  position: relative;
+  flex: none;
+  width: var(--atom-side);
+  aspect-ratio: 1;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  line-height: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    width 0.22s ease,
+    transform 0.2s ease;
+}
+.s24-orb canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  pointer-events: none;
+}
+.s24-orb:focus-visible {
+  outline: 2px solid #ffcd52;
+  outline-offset: 2px;
+}
+.s24-orb:active {
+  transform: scale(0.94);
+}
+.s24-orb:disabled {
+  cursor: default;
+}
+.s24-orb--floating {
+  position: fixed;
+  touch-action: none;
+  z-index: 49;
+  --atom-side: 74px;
+  right: calc(env(safe-area-inset-right, 0px) + 10px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--atom-bottom, 80px));
+  filter: drop-shadow(0 1px 3px #070d18);
+}
+.s24-orb--floating[aria-pressed="true"] {
+  --atom-side: 106px;
+}
+.s24-orb--hero {
+  --atom-side: clamp(128px, 38vw, 204px);
+  margin: -8px auto 6px;
+}
+.s24-orb[data-phase="listening"] canvas,
+.s24-orb[data-phase="starting"] canvas {
+  filter: drop-shadow(0 0 3px #71acff);
+}
+.s24-voice-alert {
+  position: fixed;
+  z-index: 60;
+  bottom: calc(174px + env(safe-area-inset-bottom, 0px));
+  right: 16px;
+  max-width: min(320px, 90vw);
+  border-radius: 16px;
+  background: #242528;
+  color: white;
+  padding: 10px 15px;
+  font-size: 14px;
+  cursor: pointer;
+}
+@media (min-width: 768px) {
+  .s24-orb--floating {
+    right: 22px;
+    bottom: var(--atom-bottom, 30px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .s24-orb {
+    transition: none;
+  }
+}
+
+body:has([data-atom-offset="cookie"]) .s24-orb--floating {
+  --atom-bottom: 196px;
+}
+.s24-portrait {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  min-width: 40px;
+  min-height: 40px;
+}
+.s24-portrait .s24-orb--inline {
+  width: 100%;
+  max-height: 100%;
+}

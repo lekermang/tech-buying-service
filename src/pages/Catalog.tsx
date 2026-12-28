@@ -1,4 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useLocation } from "react-router-dom";
+import { useAtomPage } from "@/atom/useAtomPage";
+import { shownPrices } from "@/atom/commands";
 import CatalogOrderModal from "@/components/catalog/CatalogOrderModal";
 import CatalogNav from "@/components/catalog/CatalogNav";
 import CatalogSidebar from "@/components/catalog/CatalogSidebar";
@@ -29,18 +32,21 @@ interface CartEntry { item: CatalogItem; qty: number; }
 const AUTH_URL = "https://functions.poehali.dev/420ad7e7-26c9-4540-9369-6bca5d26d3aa";
 
 const Catalog = () => {
+  const location = useLocation();
+  const initialQuery = typeof location.state?.atomSearch === "string" ? location.state.atomSearch.slice(0, 80) : "";
+  const serial = useRef(0);
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [markup, setMarkup] = useState(3500);
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [showLoginBanner, setShowLoginBanner] = useState(false);
-  const [activeCategory, setActiveCategory] = useState("iPhone 17/AIR/PRO/MAX");
+  const [activeCategory, setActiveCategory] = useState(initialQuery ? "" : "iPhone 17/AIR/PRO/MAX");
   const [activeBrand, setActiveBrand] = useState("");
   const [activeStorage, setActiveStorage] = useState("");
   const [activeColor, setActiveColor] = useState("");
   const [activeSimType, setActiveSimType] = useState("");
   const [modelFilter, setModelFilter] = useState("Все");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialQuery);
   const [filterAvail, setFilterAvail] = useState("");
   const [loading, setLoading] = useState(true);
   const [orderItem, setOrderItem] = useState<CatalogItem | null>(null);
@@ -64,6 +70,7 @@ const Catalog = () => {
   }, []);
 
   const load = (cat: string, q: string, avail: string) => {
+    const request = ++serial.current;
     setLoading(true);
     const params = new URLSearchParams();
     if (cat) params.set("category", cat);
@@ -73,22 +80,26 @@ const Catalog = () => {
     fetch(`${CATALOG_URL}?${params}`)
       .then(r => r.json())
       .then(d => {
+        if (request !== serial.current) return;
         setItems(sortItems(d.items || []));
         if (d.categories?.length) setCategories(sortCategories(d.categories));
         if (typeof d.markup === 'number') setMarkup(d.markup);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (request === serial.current) { setItems([]); setLoading(false); } });
   };
 
   useEffect(() => {
-    load("iPhone 17/AIR/PRO/MAX", "", "");
+    load(initialQuery ? "" : "iPhone 17/AIR/PRO/MAX", initialQuery, "");
     fetch(`${CATALOG_URL}?limit=1`).then(r => r.json()).then(d => {
       if (d.categories?.length) setCategories(sortCategories(d.categories));
     });
+    return () => { ++serial.current; clearTimeout(debounceRef.current); };
   }, []);
 
   const handleSearch = (val: string) => {
+    ++serial.current;
+    setLoading(true);
     setSearch(val);
     setActiveBrand("");
     setActiveStorage("");
@@ -201,6 +212,36 @@ const Catalog = () => {
     }
     return true;
   }), [items, activeBrand, activeStorage, activeColor, activeSimType, modelFilter]);
+
+  useAtomPage({
+    details: () => ({
+      products: loading || cartOpen || showLoginBanner ? [] : shownPrices(orderItem ? [orderItem] : filteredItems, markup),
+      actions: ["Найди в каталоге", "Покажи только в наличии"],
+    }),
+    command: (text, intent) => {
+      if (cartOpen || orderItem || showLoginBanner) return null;
+      const number = /^(?:сколько стоит|какая цена у) (первый|второй|третий|четвертый|пятый|шестой|[1-6])(?: товар)?$/.exec(text);
+      if (number) {
+        if (loading) return "Цены ещё загружаются.";
+        const position = Number(number[1]) || ["", "первый", "второй", "третий", "четвертый", "пятый", "шестой"].indexOf(number[1]);
+        const item = shownPrices(filteredItems, markup)[position - 1];
+        if (!item) return "В списке нет такого товара.";
+        return [item.name, item.price === null ? "Цена по запросу" : item.price + " рублей", item.availability].join(". ");
+      }
+      if (text === "покажи только в наличии" || text === "покажи товары в наличии") {
+        clearTimeout(debounceRef.current);
+        handleAvail("in_stock");
+        return "Показываю товары в наличии.";
+      }
+      if (intent?.kind !== "search") return null;
+      clearTimeout(debounceRef.current);
+      setSearch(intent.query);
+      setActiveCategory(""); setActiveBrand(""); setActiveStorage(""); setActiveColor(""); setActiveSimType("");
+      setModelFilter("Все"); setFilterAvail(""); setSidebarOpen(false);
+      load("", intent.query, "");
+      return "Ищу в каталоге.";
+    },
+  });
 
   const activeFiltersCount = useMemo(() => [activeBrand, activeStorage, activeColor, activeSimType, filterAvail, modelFilter !== "Все" ? modelFilter : ""].filter(Boolean).length, [activeBrand, activeStorage, activeColor, activeSimType, filterAvail, modelFilter]);
 
