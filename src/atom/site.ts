@@ -1,3 +1,4 @@
+import { localPrism } from "./sphere/signals.ts";
 import { normalize, pathKey, quickAnswer, scopeFor, spokenReply } from "./commands.ts";
 import { atom, connectAtom, type Answer, type Context, type Line, type Task, type VoicePort } from "./runtime.ts";
 import { inspectSupport } from "./emotion/SupportGuard.ts";
@@ -243,7 +244,8 @@ export function siteServices(bindings: SiteBindings) {
           port.end();
           return;
         }
-        let answer = port.command(text);
+        const large = /^\/(atom|reliseii(?:\/(app|preview))?)\/?$/.test(location.pathname);
+        let answer = (large ? localPrism(text) : null) ?? port.command(text);
         if (!alive()) return;
         if (answer === null && scopeFor(location.pathname) === "public")
           answer = bindings.publicCommand?.(cmd) ?? null;

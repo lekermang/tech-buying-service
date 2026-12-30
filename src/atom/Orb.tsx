@@ -3,6 +3,8 @@ import { atom } from "./runtime";
 import { AtomSphereEngine } from "./visual/AtomSphereEngine";
 import { AtomAudioAnalyser } from "./visual/AtomAudioAnalyser";
 import { brainPoint } from "./visual/AtomNeuralBrain";
+import { mountPrism, statusForm } from "./sphere/atom-prism.mjs";
+import { PRISM_EVENT, type PrismSignal } from "./sphere/signals";
 import "./orb.css";
 
 const POS_KEY = "atom.orb.pos.v12";
@@ -32,6 +34,50 @@ export function AtomOrb({ size = "inline", className = "" }: { size?: Size; clas
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (size === "brand" || size === "studio") {
+      const host = mountPrism(el, {getLevel: () => Math.min(1, atom.meter().raw * 5)});
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let target: HTMLElement | undefined;
+      let previous = "";
+      const update = () => {
+        const {core,emotion} = atom.snapshot();
+        const state = core === "USER_SPEAKING" ? "listening" : core.toLowerCase();
+        host.state(state);
+        if (timer && state !== "error") return;
+        const key = state === "idle" && emotion === "SUPPORTIVE" ? "love" : statusForm(state);
+        if (previous !== key) { host.set(key); previous = key; }
+      };
+      const reset = () => {
+        clearTimeout(timer);
+        timer = undefined;
+        target?.classList.remove("atom-highlight");
+        target = undefined;
+        previous = "";
+        update();
+      };
+      const cue = (event: Event) => {
+        const {key,target: element} = (event as CustomEvent<PrismSignal>).detail;
+        clearTimeout(timer);
+        target?.classList.remove("atom-highlight");
+        target = element;
+        if (element && key === "point") { host.pointTo(element); element.classList.add("atom-highlight"); }
+        else host.set(key);
+        el.dataset.form = key;
+        timer = setTimeout(() => { delete el.dataset.form; reset(); }, key === "idle" ? 350 : 5400);
+      };
+      window.addEventListener(PRISM_EVENT, cue);
+      change(1);
+      const unbind = atom.subscribe(update);
+      update();
+      return () => {
+        clearTimeout(timer);
+        target?.classList.remove("atom-highlight");
+        window.removeEventListener(PRISM_EVENT, cue);
+        unbind();
+        host.destroy();
+        change(-1);
+      };
+    }
     const compact = size === "floating" || size === "inline";
     const analyser = new AtomAudioAnalyser();
     let engine: AtomSphereEngine | undefined;
