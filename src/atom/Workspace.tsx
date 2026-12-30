@@ -23,6 +23,13 @@ import { atom, type Line } from "./runtime";
 import { AtomOrb } from "./Orb";
 import { useAtomPage } from "./useAtomPage";
 import { edits, quickEdit, renderPhoto, taskKind, type Edit } from "./photo";
+import { clearDNA, loadDNA, saveDNA } from "./personality/PersonalDNA";
+import { AtomVision } from "./vision/AtomVision";
+import { takeAtomHandoff } from "./commercial/handoff";
+import { DIRECTIONS } from "./commercial/catalog";
+import { useAtomPwa } from "./commercial/useAtomPwa";
+import { localPrism } from "./sphere/signals";
+import { Link } from "react-router-dom";
 import "./workspace.css";
 
 const symbols = {
@@ -54,7 +61,8 @@ function Picture({ file, alt }: { file: File; alt: string }) {
   return <img ref={ref} alt={alt} />;
 }
 
-export default function Workspace() {
+export default function Workspace({ commercial = true }: { commercial?: boolean }) {
+  useAtomPwa(commercial);
   const { voice, phase, work } = useSyncExternalStore(atom.subscribe, atom.snapshot, atom.snapshot);
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState("");
@@ -68,18 +76,78 @@ export default function Workspace() {
   const input = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const session = useRef({});
+  const vision = useRef(new AtomVision());
+  const [dnaOpen, setDnaOpen] = useState(false);
+  const [addressAs, setAddressAs] = useState(() => loadDNA().addressAs);
+  const [capture, setCapture] = useState<MediaStream | null>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const closeCapture = () => {
+    vision.current.disableCamera();
+    setCapture(null);
+  };
+  useEffect(() => {
+    if (!capture || !video.current) return;
+    const node = video.current;
+    node.srcObject = capture;
+    const end = () => setCapture(null);
+    const hide = () => {if (document.hidden) closeCapture()};
+    capture.getVideoTracks().forEach(track=>track.addEventListener("ended",end));
+    document.addEventListener("visibilitychange",hide);
+    return () => {
+      node.srcObject = null;
+      capture.getVideoTracks().forEach(track=>track.removeEventListener("ended",end));
+      document.removeEventListener("visibilitychange",hide);
+    };
+  },[capture]);
+  async function beginCapture(mode: "camera"|"screen") {
+    if (!window.confirm(mode==="camera" ? "Открыть камеру для предпросмотра? Кадр добавляется отдельно." : "Выбрать окно для снимка? Проверьте, что в кадре нет личных данных.")) return;
+    try {
+      const feed = await (mode==="camera" ? vision.current.enableCamera(true) : vision.current.enableScreen(true));
+      if(document.hidden) { vision.current.disableCamera(); return; }
+      setCapture(feed);
+    } catch (reason) {
+      if (!(reason instanceof Error && reason.message === "capture-cancelled")) setAlert("Не удалось открыть источник. Проверьте разрешение или приложите снимок.");
+    }
+  }
+  async function useFrame() {
+    const v = video.current;
+    if(!v || !v.videoWidth || !capture?.active || busy) return;
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1,2048/Math.max(v.videoWidth,v.videoHeight));
+    canvas.width = Math.round(v.videoWidth*scale);
+    canvas.height = Math.round(v.videoHeight*scale);
+    const ctx = canvas.getContext("2d");
+    if(!ctx) return;
+    ctx.drawImage(v,0,0,canvas.width,canvas.height);
+    const source = capture;
+    const blob = await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/jpeg",.92));
+    if(!source.active || !blob) return;
+    closeCapture(); setDnaOpen(false);
+    await add([new File([blob],"frame.jpg",{type:"image/jpeg"})]);
+  }
   const job = useRef<AbortController | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const start = !lines.length && !photos.length && !partial && !pending;
-  const append = (line: Line) => setLines((old) => [...old, line].slice(-60));
+  const append = (line: Line) => setLines((old) => [...old, line]);
   useLayoutEffect(
     () => () => {
+      vision.current.disableCamera();
+      atom.setTask(false);
       job.current?.abort();
       job.current = null;
     },
     [],
   );
+  useEffect(() => {
+    atom.bindMemory();
+    setAddressAs(atom.dna.addressAs);
+    const restored = atom.memory.all().map((turn) => ({ role: turn.role, text: turn.text }));
+    if (restored.length) setLines(restored);
+    const handoff = takeAtomHandoff();
+    if (handoff.text) setText(handoff.text);
+    if (handoff.files?.length) void add(handoff.files);
+  }, []);
   useEffect(() => {
     const box = log.current;
     if (box && stick.current) box.scrollTop = box.scrollHeight;
@@ -95,6 +163,7 @@ export default function Workspace() {
   function begin() {
     const ctrl = new AbortController();
     job.current = ctrl;
+    atom.setTask(true);
     setBusy(true);
     setAlert("");
     stick.current = true;
@@ -102,6 +171,7 @@ export default function Workspace() {
   }
   function finish(signal: AbortSignal) {
     if (job.current?.signal === signal) {
+      atom.setTask(false);
       setBusy(false);
       setPartial("");
       setPending("");
@@ -115,10 +185,32 @@ export default function Workspace() {
       finish(pending.signal);
     }
   }
+  useEffect(() => {
+    const rebind = () => {
+      const previous = atom.memory.account().id;
+      atom.bindMemory();
+      if (previous === atom.memory.account().id) return;
+      atom.stop();
+      closeCapture();
+      session.current = {};
+      cancel();
+      setLines(atom.memory.all().map(t=>({role:t.role,text:t.text})));
+      setAddressAs(atom.dna.addressAs);
+      setPhotos([]); setIndex(0); setText(""); setAlert("");
+    };
+    window.addEventListener("storage",rebind);
+    window.addEventListener("focus",rebind);
+    return () => {
+      window.removeEventListener("storage",rebind);
+      window.removeEventListener("focus",rebind);
+    };
+  },[]);
   function clear() {
+    closeCapture();
     atom.stop();
     session.current = {};
     cancel();
+    atom.clearMemory();
     setLines([]);
     setPhotos([]);
     setIndex(0);
@@ -192,6 +284,17 @@ export default function Workspace() {
       await edit(quick);
       return;
     }
+    const lastTurn = atom.memory.all().at(-1);
+    if (!(lastTurn?.role === "user" && lastTurn.text === prompt)) atom.observeUtterance(prompt);
+    const recalled = localPrism(prompt) ?? atom.memory.chronologyAnswer(prompt);
+    if (recalled) {
+      const question: Line = { role: "user", text: prompt };
+      if (raw === text) setText("");
+      atom.rememberReply(recalled);
+      append(question);
+      append({ role: "assistant", text: recalled });
+      return;
+    }
     if (!work) {
       setAlert("Ответы Атома временно недоступны. Можно редактировать фото вручную.");
       return;
@@ -203,10 +306,11 @@ export default function Workspace() {
     if (raw === text) setText("");
     let streamed = "";
     try {
+      const packed = atom.memory.askLines(prompt, 16);
       const result = await atom.run({
         session: session.current,
         kind,
-        messages: [...lines.slice(-15), question],
+        messages: packed.length ? packed : [question],
         photos: current ? [current.file, ...photos.filter((_, i) => i !== index).map((a) => a.file)] : [],
         signal,
         delta: (s) => {
@@ -228,6 +332,7 @@ export default function Workspace() {
       }
       const answer = (result.text || streamed).trim() || (result.image ? "Фото готово." : "");
       if (!answer) throw new Error("empty");
+      atom.rememberReply(answer);
       append(question);
       append({ role: "assistant", text: answer });
     } catch (reason) {
@@ -284,7 +389,7 @@ export default function Workspace() {
 
   return (
     <main
-      className={"atom-desk" + (start ? " is-new" : "")}
+      className={"atom-desk" + (start ? " is-new" : "") + (commercial ? " is-commercial" : "")}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -293,9 +398,10 @@ export default function Workspace() {
     >
       <header>
         <a
-          href="/"
-          aria-label="На главную"
+          href={commercial ? "/reliseii" : "/"}
+          aria-label={commercial ? "На платформу ATOM" : "На главную"}
           onClick={(e) => {
+            if (commercial) return;
             if (!e.metaKey && !e.ctrlKey && !e.shiftKey && atom.local("открой главную") !== null)
               e.preventDefault();
           }}
@@ -312,7 +418,64 @@ export default function Workspace() {
         >
           <Trash2 />
         </button>
+        <button type="button" onClick={() => { if (dnaOpen) closeCapture(); setDnaOpen((v) => !v); }} aria-pressed={dnaOpen}>
+          Профиль
+        </button>
       </header>
+      {dnaOpen && (
+        <section className="atom-dna" aria-label="Персональный профиль">
+          <label>
+            Как обращаться
+            <input value={addressAs} onChange={(e) => setAddressAs(e.target.value)} maxLength={40} />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              const next = saveDNA({ ...loadDNA(), addressAs });
+              atom.dna = next;
+            }}
+          >
+            Сохранить
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              clearDNA();
+              atom.dna = loadDNA();
+              clear();
+              setAddressAs("");
+            }}
+          >
+            Удалить данные
+          </button>
+          {!capture ? <>
+            <button type="button" onClick={()=>void beginCapture("camera")}>Включить камеру</button>
+            {typeof navigator.mediaDevices?.getDisplayMedia === "function" &&
+              <button type="button" onClick={()=>void beginCapture("screen")}>Снимок экрана</button>}
+          </> : <div className="atom-capture">
+            <video ref={video} autoPlay muted playsInline />
+            <span role="status">{vision.current.state.cameraOn ? "Камера активна" : "Идёт показ экрана"}</span>
+            <button type="button" disabled={busy || photos.length>=4} onClick={()=>void useFrame()}>Добавить кадр</button>
+            <button type="button" onClick={closeCapture}>Остановить</button>
+          </div>}
+        </section>
+      )}
+      <div className="atom-desk__main">
+      {commercial && (
+        <aside className="atom-rail atom-rail--left" aria-label="Направления ATOM">
+          <p className="atom-rail__title">Направления</p>
+          <nav>
+            {DIRECTIONS.map((item) => (
+              <Link key={item.id} to={item.path}>
+                {item.name}
+              </Link>
+            ))}
+          </nav>
+          <Link className="atom-rail__back" to="/reliseii">
+            На платформу
+          </Link>
+        </aside>
+      )}
       <div className="atom-body">
         <section className="atom-stage">
           <AtomOrb size="studio" />
@@ -401,6 +564,26 @@ export default function Workspace() {
           </section>
         )}
       </div>
+      {commercial && (
+        <aside className="atom-rail atom-rail--right" aria-label="Возможности рабочего пространства">
+          <p className="atom-rail__title">Сейчас доступно</p>
+          <ul>
+            <li>Команды внешнего вида</li>
+            {work && <li>Текстовый разговор</li>}
+            {voice && <li>Голосовой диалог</li>}
+            <li>Фото и локальные правки</li>
+            <li>Контекст текущей беседы</li>
+          </ul>
+          <p className="atom-rail__title">Пока недоступно</p>
+          <ul>
+            <li>Генерация видео и музыки</li>
+            <li>Создание сайтов</li>
+            <li>Память между устройствами</li>
+          </ul>
+          <Link to="/reliseii/memory">Открыть MEMORY</Link>
+        </aside>
+      )}
+      </div>
       <footer>
         {alert && <p role="alert">{alert}</p>}
         <form
@@ -426,11 +609,11 @@ export default function Workspace() {
             title="Добавить фото"
             aria-label="Добавить фото"
             disabled={busy || photos.length >= 4}
-            onClick={() => input.current?.click()}
+            data-prism-attach="" onClick={() => input.current?.click()}
           >
             <Plus />
           </button>
-          <textarea
+          <textarea data-prism-target="prompt"
             rows={1}
             ref={field}
             maxLength={5000}

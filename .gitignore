@@ -26,3 +26,6 @@ builds
 
 # warmup/handoff артефакты
 tmp/
+
+# Локальные журналы новой платформы ATLAS
+platform/atlas/data/runtime/

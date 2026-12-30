@@ -1,4 +1,9 @@
 import { intentFor, normalize, place, scopeFor, type Intent, type shownPrices } from "./commands.ts";
+import { EmotionEngine } from "./emotion/EmotionEngine.ts";
+import { ConversationMemory } from "./memory/ConversationMemory.ts";
+import { loadDNA, type PersonalDNA } from "./personality/PersonalDNA.ts";
+import { mapRuntimePhase, type AtomCoreState, type AtomEmotion } from "./visual/AtomVisualState.ts";
+import { VoiceLatencyMonitor } from "./voice/VoiceLatencyMonitor.ts";
 
 export type Context = {
   section: string;
@@ -44,7 +49,16 @@ export type AtomServices = {
   studioRoutes?: boolean;
 };
 type Phase = "off" | "starting" | "listening" | "input" | "waiting" | "output";
-type State = { allowed: boolean; phase: Phase; voice: boolean; work: boolean; error: boolean };
+type State = {
+  allowed: boolean;
+  phase: Phase;
+  voice: boolean;
+  work: boolean;
+  task: boolean;
+  error: boolean;
+  core: AtomCoreState;
+  emotion: AtomEmotion;
+};
 type Surface = { path: string; allowed: boolean; execute: (intent: Intent) => string | null };
 const empty = () => 0;
 const hidden: Surface = { path: "", allowed: false, execute: () => null };
@@ -55,10 +69,26 @@ export class AtomRuntime {
   private view = hidden;
   private page?: { path: string; get: () => Page };
   private listeners = new Set<() => void>();
-  private status: State = { allowed: false, phase: "off", voice: false, work: false, error: false };
+  private status: State = {
+    allowed: false,
+    phase: "off",
+    voice: false,
+    work: false,
+    task: false,
+    error: false,
+    core: "IDLE",
+    emotion: "NEUTRAL",
+  };
+  readonly memory = new ConversationMemory({
+    persist: loadDNA().memoryEnabled && loadDNA().privacy.storeConversation,
+  });
+  readonly emotion = new EmotionEngine();
+  readonly latency = new VoiceLatencyMonitor();
+  dna: PersonalDNA = loadDNA();
   private sample = { input: empty, output: empty };
   private latencies: number[] = [];
   private since?: number;
+  private successUntil = 0;
   private readonly now: () => number;
 
   constructor(clock = () => performance.now()) {
@@ -72,8 +102,47 @@ export class AtomRuntime {
   };
   snapshot = () => this.status;
   private update(patch: Partial<State>) {
-    this.status = { ...this.status, ...patch };
+    const next = { ...this.status, ...patch };
+    next.core = mapRuntimePhase(next.phase, { error: next.error, work: next.task });
+    if (!next.error && !next.task && this.successUntil > this.now() && next.phase !== "input" && next.phase !== "output")
+      next.core = "SUCCESS";
+    next.emotion = this.emotion.current().emotion;
+    this.status = next;
     for (const fn of this.listeners) fn();
+  }
+  bindMemory() {
+    const previous = this.memory.account().id;
+    this.memory.bindAccount();
+    if (previous !== this.memory.account().id) this.dna = loadDNA();
+    try {
+      if (typeof location !== "undefined") this.memory.setPath(location.pathname);
+    } catch {
+      /* non-browser */
+    }
+  }
+  observeUtterance(text: string) {
+    this.bindMemory();
+    const guess = this.emotion.observe(text);
+    this.memory.append("user", text);
+    this.update({});
+    return guess;
+  }
+  setTask(task: boolean) {
+    if (this.status.task !== task) this.update({ task });
+  }
+  rememberReply(text: string) {
+    this.bindMemory();
+    this.memory.append("assistant", text);
+    this.successUntil = this.now() + 1400;
+    this.update({});
+    const until = this.successUntil;
+    setTimeout(() => {
+      if (this.successUntil === until) this.update({});
+    }, 1450);
+  }
+  clearMemory() {
+    this.bindMemory();
+    this.memory.clear();
   }
   install(services: AtomServices) {
     if (this.services.voice !== services.voice) this.stop();
@@ -120,13 +189,14 @@ export class AtomRuntime {
     return this.view.execute(intent);
   };
   run(task: Task) {
-    if (!this.services.work || !this.view.allowed || this.view.path !== "/atom" || task.signal.aborted)
+    if (!this.services.work || !this.view.allowed || !["/atom", "/reliseii/app"].includes(this.view.path) || task.signal.aborted)
       throw new Error("unavailable");
     return this.services.work(task);
   }
-  meter() {
-    const role = this.status.phase;
-    if (role !== "input" && role !== "output") return { role: "idle" as const, raw: 0 };
+  meter(): { role: "idle" | "input" | "output"; raw: number } {
+    const phase = this.status.phase;
+    if (phase === "off" || phase === "waiting") return { role: "idle", raw: 0 };
+    const role = phase === "output" ? "output" : "input";
     try {
       return { role, raw: this.sample[role]() };
     } catch {
@@ -141,6 +211,7 @@ export class AtomRuntime {
   stop = (error = false) => {
     const previous = this.current;
     this.current = undefined;
+    this.successUntil = 0;
     this.since = undefined;
     this.sample = { input: empty, output: empty };
     previous?.abort();
@@ -174,13 +245,14 @@ export class AtomRuntime {
       command: (t) => (alive() ? this.local(t) : ""),
       context: () => (alive() ? this.context() : { section: "" }),
       conversation: () =>
-        alive() && this.view.path === "/atom" ? this.activePage()?.conversation?.() : undefined,
+        alive() && ["/atom", "/reliseii/app"].includes(this.view.path) ? this.activePage()?.conversation?.() : undefined,
       spoken: (question, reply) => {
-        if (alive() && this.view.path === "/atom") this.activePage()?.spoken?.(question, reply);
+        if (alive() && ["/atom", "/reliseii/app"].includes(this.view.path)) this.activePage()?.spoken?.(question, reply);
       },
       inputStart: () => {
         if (alive()) {
           this.since = undefined;
+          this.successUntil = 0;
           phase("input");
         }
       },

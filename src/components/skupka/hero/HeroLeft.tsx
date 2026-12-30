@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Icon from "@/components/ui/icon";
 import { ymGoal, Goals } from "@/lib/ym";
-import { AtomOrb } from "@/atom/Orb";
 import MagneticButton from "@/components/fx/MagneticButton";
 
 interface HeroLeftProps {
@@ -66,7 +65,14 @@ export default function HeroLeft({ onOpenModal }: HeroLeftProps) {
 
   return (
     <div className="flex flex-col">
-      <AtomOrb size="hero" />
+      <div className="relative mb-5 h-[220px] sm:h-[300px] lg:h-[360px]">
+        <img
+          src="https://cdn.poehali.dev/projects/aebcc4b4-364a-471f-b076-f05b82d2d364/files/2360262a-8717-4c3d-8dff-03df98e71e67.webp"
+          alt="iPhone, MacBook, Apple Watch, AirPods и золото — выкуп в Скупка24"
+          className="relative h-full w-full object-contain drop-shadow-[0_30px_40px_rgba(0,0,0,0.7)]"
+          loading="eager"
+        />
+      </div>
 
       {/* Бейдж сервиса */}
       <div className="inline-flex items-center gap-2 bg-gradient-to-r from-[#FFD700]/15 to-[#FFD700]/5 border border-[#FFD700]/40 px-3.5 py-1.5 mb-5 md:mb-6 self-start rounded-full shadow-[0_0_24px_rgba(255,215,0,0.1)]">

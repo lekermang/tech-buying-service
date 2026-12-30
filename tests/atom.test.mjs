@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AtomRuntime } from "../src/atom/runtime.ts";
-import { intentFor, pathKey, scopeFor, shownPrices } from "../src/atom/commands.ts";
+import { intentFor, pathKey, quickAnswer, scopeFor, shownPrices, spokenReply } from "../src/atom/commands.ts";
 import { boundary, streamingVoice } from "../src/atom/streaming.ts";
 import { endpointSeconds, siteServices, pageInfo, askSite } from "../src/atom/site.ts";
 import { studioWork } from "../src/atom/studio.ts";
@@ -233,7 +233,7 @@ test("тот же аудиомодуль, один микрофон, отбра�
   start();
   timing.committed(0.45, "t4");
   final("старое", true, "t3");
-  final("привет", true, "t4");
+  final("Расскажи про скупку", true, "t4");
   resolveAsk("Привет!");
   await tick();
   assert.equal(asks, 2);
@@ -362,6 +362,17 @@ test("до допуска и подтверждения цены нет загр
   await assert.rejects(studioWork({ ...opts, account: () => 1 })(x), /declined/);
 });
 
+test("короткие частые вопросы отвечают сразу, длинный ответ для голоса ужимается", () => {
+  assert.equal(quickAnswer("Привет"), "На связи. Чем помочь?");
+  assert.equal(quickAnswer("Где вы находитесь?"), "Мы в Калуге: Кирова 11 и Кирова 7/47. Работаем круглосуточно.");
+  assert.equal(quickAnswer("Сколько стоит iPhone 13 в хорошем состоянии?"), null);
+  assert.equal(
+    spokenReply("Оценка бесплатная. Займёт около 15 минут. Могу ещё назвать адрес.", "Сколько длится оценка?"),
+    "Оценка бесплатная. Займёт около 15 минут.",
+  );
+  assert.equal(spokenReply("Первое. Второе. Третье.", "Расскажи подробно"), "Первое. Второе. Третье.");
+});
+
 test("сфера живая, прозрачная, при сокращении движения не вращается", () => {
   const p = createAtomParticles();
   p.tick(0);
@@ -430,7 +441,7 @@ test("гостевой вопрос доступен через /ask, фотог
       return "Ответ";
     },
   });
-  assert.equal((await work(task())).text, "Ответ");
+  assert.equal((await work({ ...task(), messages: [{ role: "user", text: "Расскажи про скупку" }] })).text, "Ответ");
   await assert.rejects(work({ ...task(), photos: [new File(["img"], "x.png")] }), /login/);
   assert.equal(count, 1);
 });

@@ -1,0 +1,219 @@
+--- a/backend/staff/owner_budget.py
++++ b/backend/staff/owner_budget.py
+@@ -15,7 +15,7 @@
+ 
+ S = os.environ.get('MAIN_DB_SCHEMA', 'public')
+ REVISION = 'atom-owner-budget-v2'
+-DAY_CAP_KOP = 100000  # Validation only, for the retired settings field on older clients.
++DAY_CAP_KOP = 100000  # Hard daily cap for owner answers + voice in Staff, reset at 00:00 Moscow.
+ HOME_CAP_KOP = 30000  # Shared daily cap for owner voice + answers on the homepage. Staff stays separate.
+ HOME_ANSWER = 'atom_home_answer'
+ HOME_STT = 'atom_home_stt'
+@@ -81,8 +81,8 @@
+     used = usage(cur)
+     return {'answer_spent_kop': used['answer'], 'answer_limit_kop': None,
+             'voice_spent_kop': used['voice'], 'voice_limit_kop': None,
+-            'total_spent_kop': used['total'], 'cap_kop': None, 'day': 'Europe/Moscow',
+-            'unlimited': True, 'home_cap_kop': HOME_CAP_KOP, 'home_spent_kop': usage(cur, home=True)['total']}
++            'total_spent_kop': used['total'], 'cap_kop': DAY_CAP_KOP, 'day': 'Europe/Moscow',
++            'unlimited': False, 'home_cap_kop': HOME_CAP_KOP, 'home_spent_kop': usage(cur, home=True)['total']}
+ 
+ 
+ def _check(cur, channel, estimate):
+@@ -92,6 +92,11 @@
+         used = usage(cur, home=True)['total']
+         if used + estimate > HOME_CAP_KOP:
+             raise BudgetError(f'На главной учтено {used / 100:.2f} из {HOME_CAP_KOP // 100} ₽. '
++                              'Для этой операции остатка не хватает. Сброс в 00:00 по Москве.')
++    if channel in TOOLS:
++        used = usage(cur)['total']
++        if used + estimate > DAY_CAP_KOP:
++            raise BudgetError(f'В Staff учтено {used / 100:.2f} из {DAY_CAP_KOP // 100} ₽. '
+                               'Для этой операции остатка не хватает. Сброс в 00:00 по Москве.')
+ 
+ 
+--- a/backend/staff/index.py
++++ b/backend/staff/index.py
+@@ -2608,7 +2608,7 @@
+                     plan.update(route='model',model=m['id'],reason=route['reason'],max_tokens=limit,
+                                 ai_ready=role=='OWNER' and bool(Router.keys()),
+                                 cost='Предварительная оценка без истории '+str(Router.text_estimate(m,len(text.encode())+3000,limit))+' коп.',
+-                                limits=f'В Staff дневного лимита нет. На главной до {B.HOME_CAP_KOP // 100} ₽ в сутки. Сброс в 00:00 по Москве.')
++                                limits=f'В Staff до {B.DAY_CAP_KOP // 100} ₽ в сутки. На главной до {B.HOME_CAP_KOP // 100} ₽ в сутки. Сброс в 00:00 по Москве.')
+                 except ValueError as ex:
+                     plan.update(route='model',model=None,ai_ready=False,cost=str(ex))
+             return resp(200, plan)
+--- a/backend/staff/atom.py
++++ b/backend/staff/atom.py
+@@ -589,7 +589,7 @@
+     detail+='Статус «Работает» появляется после успешного контрольного запуска. Обычные результаты считаются отдельно. '
+     return (f"Режим — {role}. До {cfg['staff_max_steps']} действий в одной команде. "
+             f"В реестре {len(d['models'])} моделей, маршрутов с подходящими входами — {n}, контрольный тест прошли {checked}.  {sum(bool(m['successes']) for m in d['models'])} моделей давали результат по журналу. "
+-            f"{detail}В панели владельца дневного лимита нет, за ответы учтено {rub(d['spent'])}. На главной действует отдельный лимит 300 ₽ в сутки. "
++            f"{detail}В Staff на ответы и голос выделено до 1 000 ₽ в сутки. За ответы учтено {rub(d['spent'])}. На главной действует отдельный лимит 300 ₽ в сутки. "
+             "Команды и отчёты работают без обращения к модели. Настройки доступны на вкладке «Управление»."),None
+ 
+ HANDLERS = {
+--- a/backend/staff/owner_memory.py
++++ b/backend/staff/owner_memory.py
+@@ -44,7 +44,7 @@
+ 
+ 
+ def meaningful(t):
+-    return t[1] == 'user' and len(words(t[2])) >= 2
++    return t[1] == 'user' and bool(t[2].strip()) and local_query(t[2]) is None
+ 
+ 
+ def context(turns, question, includes_current=True):
+@@ -91,7 +91,7 @@
+     return [selected[t[0]] for t in picked if t[0] in selected]
+ 
+ 
+-_START = re.compile(r'^(?:атом[,!.]?\s*)?(?:напомни[,]?\s*)?(?:что|о ч[её]м)\s+я\s+(?:сказал|говорил|спрашивал|писал|просил)\w*\s+(?:в\s+(?:самом\s+)?начале|сначала|первым(?:\s+делом)?)', re.I)
++_START = re.compile(r'^(?:атом[,!.]?\s*)?(?:напомни[,]?\s*)?(?:что|о ч[её]м)\s+я\s+(?:сказал|говорил|спрашивал|спросил|писал|просил)\w*\s+(?:в\s+(?:самом\s+)?начале|сначала|первым(?:\s+делом)?)', re.I)
+ _FIND = re.compile(r'^(?:атом[,!.]?\s*)?(?:найди|поищи|отыщи)\s+(?:в\s+(?:нашем\s+|этом\s+)?(?:разговоре|диалоге|переписке)\s+)(.{2,120}?)[.?!]*$', re.I)
+ 
+ 
+@@ -111,7 +111,7 @@
+     if includes_current and turns and turns[-1][1]=='user' and turns[-1][2].strip()==question.strip():
+         turns=turns[:-1]
+     if kind == 'start':
+-        first = next((t for t in turns if meaningful(t)), None) or next((t for t in turns if t[1] == 'user'), None)
++        first = next((t for t in turns if meaningful(t)), None)
+         if not first:
+             return 'В этом диалоге вы ещё ничего не говорили до этого вопроса.'
+         return 'В начале разговора вы сказали: «' + scrub(first[2])[:600] + '».'
+--- a/tests/staff/test_owner_budget_local.py
++++ b/tests/staff/test_owner_budget_local.py
+@@ -74,7 +74,7 @@
+         'CREATE TABLE {s}.audit_log(id SERIAL PRIMARY KEY, user_id INT, action TEXT, details TEXT, ip TEXT, created_at TIMESTAMPTZ DEFAULT now())',
+         'CREATE TABLE {s}.atom_sessions(id SERIAL PRIMARY KEY, public_id VARCHAR(40) UNIQUE NOT NULL, user_id INT NOT NULL, scope TEXT DEFAULT \'staff\', title TEXT, last_path TEXT, draft TEXT, created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now())',
+         'CREATE TABLE {s}.support_tickets(id SERIAL PRIMARY KEY, status TEXT)',
+-        'CREATE TABLE {s}.ledger(id SERIAL PRIMARY KEY, kind TEXT, amount_kop BIGINT, created_at TIMESTAMPTZ DEFAULT now())',
++        'CREATE TABLE {s}.ledger(id SERIAL PRIMARY KEY, comment TEXT, kind TEXT, amount_kop BIGINT, created_at TIMESTAMPTZ DEFAULT now())',
+         'CREATE TABLE {s}.messages(id SERIAL PRIMARY KEY, role TEXT, status TEXT, cost_kop BIGINT, created_at TIMESTAMPTZ DEFAULT now())',
+         'CREATE TABLE {s}.generations(id SERIAL PRIMARY KEY, kind TEXT, status TEXT, cost_kop BIGINT, created_at TIMESTAMPTZ DEFAULT now())',
+         'CREATE TABLE {s}.payments(id SERIAL PRIMARY KEY, status TEXT, amount_kop BIGINT, refunded_kop BIGINT, paid_at TIMESTAMPTZ)',
+@@ -130,6 +130,8 @@
+ def main():
+     c = setup()
+     cur = c.cursor()
++    cur.execute(f"ALTER TABLE {SCHEMA}.users ADD COLUMN reserved_kop BIGINT DEFAULT 0")
++    cur.execute(f"ALTER TABLE {SCHEMA}.payments ADD COLUMN applied boolean DEFAULT true, ADD COLUMN test_mode boolean DEFAULT false")
+ 
+     check('на главной до 300 ₽ в сутки', B.HOME_CAP_KOP == 30000)
+     try:
+@@ -138,7 +140,7 @@
+     except B.BudgetError:
+         check('отказ сверх 300 ₽ без резерва', B.usage(cur, home=True)['total'] == 0)
+     clear(cur)
+-    check('в Staff дневного лимита нет', B.summary(cur)['cap_kop'] is None)
++    check('дневной предел Staff 1000 ₽', B.summary(cur)['cap_kop'] == 100000)
+     check('отдельный расход главной', B.summary(cur)['home_spent_kop'] == 0)
+     check('неизвестная цена закрывает вызов', B.safe_estimate(None) is None)
+     check('оценка с запасом', B.safe_estimate(100) == 130 and B.safe_estimate(0) == 1)
+@@ -147,11 +149,15 @@
+         check('неизвестная цена → отказ', False)
+     except B.BudgetError:
+         check('неизвестная цена → отказ', True)
+-    check('свыше 1000 ₽ в Staff', B.reserve(c, 1, B.ANSWER, 'op-large', 123456))
++    try:
++        B.reserve(c, 1, B.ANSWER, 'op-large', 100001)
++        check('резерв за пределами Staff', False)
++    except B.BudgetError:
++        check('отказ сверх 1000 ₽ до обращения', B.usage(cur)['total']==0)
+     clear(cur)
+     check('резерв принят', B.reserve(c, 1, B.ANSWER, 'op-1', 30000) is True)
+     check('повтор того же op не списывает', B.reserve(c, 1, B.ANSWER, 'op-1', 30000) is False)
+-    check('нет потолка для голоса', B.reserve(c, 1, B.STT, 'op-2', 150000))
++    check('голос до точной границы Staff', B.reserve(c, 1, B.STT, 'op-2', 70000))
+     check('изменение не расходует средства главной', B.usage(cur,home=True)['total']==0)
+     B.finish(cur, 1, 'op-2', B.STT, 'done', actual_kop=0)
+     check('факт уменьшает учёт', B.finish(cur, 1, 'op-1', B.ANSWER, 'done', actual_kop=5000))
+@@ -171,7 +177,7 @@
+         check('общий потолок главной', False)
+     except B.BudgetError as e:
+         check('единый потолок главной для всех владельцев', '300' in str(e))
+-    check('голос Staff при исчерпанной главной', B.reserve(c, 1, B.TTS, 'large', 700000))
++    check('голос Staff при исчерпанной главной', B.reserve(c, 1, B.TTS, 'large', 100000))
+     put(cur, 'atom_voice_budget_kop', '60000')
+ 
+     # смена суток по Москве
+@@ -201,6 +207,30 @@
+     [t.join() for t in ts]
+     check(f'конкуренция: принято {len(ok)} из 10, лимит не превышен', len(ok) == 3 and B.usage(cur,home=True)['total'] == 30000)
+ 
++    clear(cur)
++    ok, errs = [], []
++    def staff_worker(i):
++        cc = connect()
++        try:
++            if B.reserve(cc, 1 if i%2 else 3, B.TOOLS[i%3], f'staff-{i}', 20000):
++                ok.append(i)
++        except B.BudgetError:
++            errs.append(i)
++        finally:
++            cc.close()
++    ts=[threading.Thread(target=staff_worker,args=(i,)) for i in range(10)]
++    for thread in ts: thread.start()
++    for thread in ts: thread.join()
++    check('Staff 10 одновременных запросов двух владельцев. Ровно пять резервов по 200 ₽',len(ok)==5 and len(errs)==5 and B.usage(cur)['total']==100000)
++    check('лимит Staff не съедает лимит главной', B.reserve(c,1,B.HOME_TTS,'different-home',30000))
++    try:
++        B.reserve(c,3,B.ANSWER,'extra-one',1)
++        check('Staff превышение на копейку',False)
++    except B.BudgetError:
++        check('Staff сверх лимита отказ до списания',B.usage(cur)['total']==100000)
++    cur.execute(f"UPDATE {SCHEMA}.tool_executions SET created_at=date_trunc('day',now() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow' - interval '1 second'")
++    check('после смены суток лимиты независимы',B.usage(cur)['total']==0 and B.usage(cur,home=True)['total']==0)
++    check('Совместимый ответ резервирования, без смены голоса',B.speech_payload('Привет')=={'model':'minimax/speech-2.8-turbo','input':'Привет','voice':'Deep_Voice_Man','language_code':'ru','response_format':'mp3'})
+     # --- метаданные без текста/аудио/секретов
+     clear(cur)
+     B.reserve(c, 1, B.TTS, 'meta', 10, {'model': 'm', 'prompt': 'секрет', 'audio': 'data:...', 'chars': 5})
+@@ -217,7 +247,7 @@
+     st, b = request('atom_home', 'tok-admin')
+     check('ADMIN не видит расходы владельца', st == 200 and b.get('budget') is None and b['voice_modes']['stt'] == 'browser')
+     st, b = request('atom_home', 'tok-owner')
+-    check('OWNER видит суточные счётчики, не старый накопительный', st == 200 and b['budget']['unlimited'] and b['budget']['home_cap_kop'] == 30000 and b['voice_modes']['spent_kop'] == 0)
++    check('OWNER видит суточные счётчики, не старый накопительный', st == 200 and b['budget']['unlimited'] is False and b['budget']['cap_kop']==100000 and b['budget']['home_cap_kop'] == 30000 and b['voice_modes']['spent_kop'] == 0)
+ 
+     calls.clear()
+     fake_polza({'/media': {'id': 'job_ABC123'}})
+@@ -777,6 +807,37 @@
+     st, b = request('atom_ask', 'tok-owner2', 'POST', {'text': 'Что я сказал в начале?', 'turn_id': 'turnmem0002', 'session_id': 'S1'})
+     check('чужая сессия не открывается (создаётся новая)', st == 200 and b['session_id'] != 'S1' and 'Зерно' not in b['text'])
+ 
++    # V11. Read back through a fresh connection, then through the normal owner API.
++    for n in (20, 50, 100, 200, 500):
++        session = f"memory-reopen-{n}"
++        cur.execute(f"INSERT INTO {SCHEMA}.atom_sessions(public_id,user_id) VALUES (%s,1) RETURNING id", (session,))
++        sid = cur.fetchone()[0]
++        cur.execute(f"""INSERT INTO {SCHEMA}.atom_turns(session_id,turn_id,role,text)
++            SELECT %s, 'memory-'||i, CASE WHEN mod(i,2)=1 THEN 'user' ELSE 'assistant' END,
++            CASE WHEN i=1 THEN 'Кофе?' ELSE 'Дальнейшая фраза '||i END
++            FROM generate_series(1,%s) i ORDER BY i""",(sid,n))
++        other = connect()
++        try:
++            with other.cursor() as fresh:
++                turns = M.load(fresh, sid, 1)
++                check(f'Память {n}, повторное подключение и изоляция',
++                      len(turns)==n and turns[0][2]=='Кофе?' and not M.load(fresh, sid, 3))
++        finally:
++            other.close()
++        q = 'Что я спрашивал в начале?' if n != 500 else 'Что я спросил в начале?'
++        req = {'text':q,'turn_id':f'memory-check-{n}','session_id':session}
++        calls.clear()
++        st, replay = request('atom_ask', 'tok-owner', 'POST', req)
++        check(f'Память {n}, первый короткий вопрос без платного вызова',
++              st==200 and replay.get('source')=='local' and replay['cost_kop']==0 and 'Кофе?' in replay['text'] and not calls)
++        st, dup = request('atom_ask', 'tok-owner', 'POST', req)
++        cur.execute(f"SELECT count(*) FROM {SCHEMA}.atom_turns WHERE session_id=%s", (sid,))
++        check(f'Память {n}, повторный turn_id не дописывает ответ',
++              st==200 and dup.get('text')==replay.get('text') and not calls and cur.fetchone()[0]==n+2)
++        cur.execute(f"DELETE FROM {SCHEMA}.atom_turns WHERE session_id=%s", (sid,))
++        check(f'Память {n}, после очистки тестовых строк нет призрачного контекста',
++              not M.load(cur,sid,1) and not M.context(M.load(cur,sid,1),q))
++
+     # Старая неизвестная отправка учитывается, а известная задача остаётся доступной для опроса.
+     clear(cur)
+     B.reserve(c,1,B.TTS,'stale-no-job',50)

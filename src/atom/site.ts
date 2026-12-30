@@ -1,5 +1,10 @@
-import { normalize, pathKey, scopeFor } from "./commands.ts";
-import { connectAtom, type Answer, type Context, type Line, type Task, type VoicePort } from "./runtime.ts";
+import { resolveAccount } from "./memory/ConversationMemory.ts";
+import { localPrism } from "./sphere/signals.ts";
+import { normalize, pathKey, quickAnswer, scopeFor, spokenReply } from "./commands.ts";
+import { atom, connectAtom, type Answer, type Context, type Line, type Task, type VoicePort } from "./runtime.ts";
+import { inspectSupport } from "./emotion/SupportGuard.ts";
+import { dnaInstruction } from "./personality/PersonalDNA.ts";
+import { newRequestId, payloadKey, requestGuard } from "./cost/RequestGuard.ts";
 
 // Keep media capture, echo detection, WAV encoding, output mixer and voice in
 // the existing site class. The adapter never acquires an additional device.
@@ -21,6 +26,7 @@ export type Timing = {
   // At VAD commit, pass the actual measured tail of silence in seconds.
   committed: (quietSeconds: number, id?: string) => void;
   // At the original source.start(), after decode, only for speech.
+  ready?: () => void;
   playing: () => void;
 };
 type PublicItem = { id: string; label: string; kind?: string; selected?: boolean };
@@ -86,18 +92,36 @@ export async function askSite(
   signal.addEventListener("abort", cancel, { once: true });
   const limit = setTimeout(cancel, 30000);
   try {
-    const response = await fetch("/api/atom/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      credentials: "same-origin",
-      redirect: "error",
-      cache: "no-store",
-      body: JSON.stringify({
-        history: history.slice(-16).map(({ role, text }) => ({ role, content: text })),
-        ctx,
-      }),
-    });
+    const payload = {
+      history: outboundAskHistory(history),
+      ctx: {
+        ...ctx,
+        memory: atom.memory.pack(history[history.length - 1]?.text ?? "", 16),
+        emotion: atom.emotion.instruction(),
+        dna: dnaInstruction(atom.dna),
+        pace: "Короткий ответ: одно-два предложения, сразу по делу, без вступлений.",
+      },
+    };
+    const body = JSON.stringify(payload);
+    const response = await requestGuard.send(
+      "/api/atom/ask",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        redirect: "error",
+        cache: "no-store",
+        body,
+      },
+      {
+        kind: "ask",
+        key: resolveAccount().id + ":" + payloadKey(body),
+        requestId: newRequestId("ask"),
+        timeoutMs: 30000,
+        chars: body.length,
+        signal: controller.signal,
+      },
+    );
     if (!response.ok) throw new Error("ask");
     const answer = await response.json();
     signal.throwIfAborted();
@@ -108,6 +132,16 @@ export async function askSite(
     clearTimeout(limit);
     signal.removeEventListener("abort", cancel);
   }
+}
+
+function outboundAskHistory(history: Line[]) {
+  atom.bindMemory();
+  const last = history[history.length - 1]?.text ?? "";
+  const packed = atom.memory.askLines(last, 16);
+  const packedLast = packed[packed.length - 1];
+  if (packed.length && packedLast?.text === last)
+    return packed.map(({ role, text }) => ({ role, content: text }));
+  return history.map(({ role, text }) => ({ role, content: text }));
 }
 
 export function siteServices(bindings: SiteBindings) {
@@ -130,11 +164,23 @@ export function siteServices(bindings: SiteBindings) {
       }
     }
     if (task.photos.length || task.kind !== "chat") throw new Error("studio-unavailable");
-    return { text: await ask(task.messages, { section: "Атом" }, task.signal) };
+    const last = task.messages[task.messages.length - 1]?.text ?? "";
+    const quick = quickAnswer(last);
+    if (quick) return { text: quick };
+    return { text: spokenReply(await ask(task.messages, { section: "Атом" }, task.signal), last) };
   }
   const audio = bindings.audio;
   if (!audio) return { work };
   async function voice(port: VoicePort) {
+    // A reply belongs to the identity that opened the microphone. Never replay a late
+    // result in another account, even if a same-tab login emitted no storage event.
+    const speaker = resolveAccount().id;
+    const validSession = () => {
+      if (port.signal.aborted) return false;
+      if (resolveAccount().id === speaker) return true;
+      port.end();
+      return false;
+    };
     let turn: AbortController | undefined;
     let committed = false,
       latest = "",
@@ -143,12 +189,21 @@ export function siteServices(bindings: SiteBindings) {
     const history: Line[] = [];
     const device = audio!({
       committed: (quiet, id) => {
+        if (!validSession()) return;
         latest = id ?? "";
         committed = true;
         port.inputEnd(quiet * 1000);
+        const committedAt = performance.now();
+        atom.latency.start(id ?? "t", committedAt - Math.max(0, quiet) * 1000);
+        atom.latency.mark("vadDone", committedAt);
       },
+      ready: () => { if (playing) atom.latency.mark("firstAudio"); },
       playing: () => {
-        if (playing) port.outputStart();
+        if (playing && validSession()) {
+          atom.latency.mark("playbackStart");
+
+          port.outputStart();
+        }
       },
     });
     const stop = () => {
@@ -168,7 +223,7 @@ export function siteServices(bindings: SiteBindings) {
     );
     device.unlock();
     await device.ensureMic();
-    if (port.signal.aborted) return;
+    if (!validSession()) return;
     const meter = (role: string) => () => {
       const f = device.frame();
       return f.role === role ? f.rms : 0;
@@ -176,11 +231,12 @@ export function siteServices(bindings: SiteBindings) {
     port.meters(meter("input"), meter("output"));
 
     async function respond(raw: string, final: boolean, id?: string) {
-      if (!final || port.signal.aborted || (id && (seen.has(id) || (latest && id !== latest)))) return;
+      if (!final || !validSession() || (id && (seen.has(id) || (latest && id !== latest)))) return;
       if (id) {
         if (seen.size > 96) seen.clear();
         seen.add(id);
       }
+      atom.latency.mark("sttDone");
       const text = raw.trim();
       if (!text || device.isEcho(text)) {
         if (!playing) port.outputEnd();
@@ -191,36 +247,53 @@ export function siteServices(bindings: SiteBindings) {
       committed = false;
       const controller = (turn = new AbortController());
       const signal = controller.signal;
-      const alive = () => !signal.aborted && !port.signal.aborted && turn === controller;
+      const alive = () => !signal.aborted && turn === controller && validSession();
       try {
         const cmd = normalize(text);
-        if (/^(стоп|пауза|тихо|замолчи|хватит|остановись)$/.test(cmd)) return;
-        if (cmd === "пока атом" || cmd === "завершить разговор") {
+        if (/^(пауза|тихо|замолчи)$/.test(cmd)) return;
+        if (/^(стоп|хватит|остановись|пока атом|заверши(?:ть)? разговор|выключи микрофон|хватит слушать)$/.test(cmd)) {
           port.end();
           return;
         }
-        let answer = port.command(text);
+        const large = /^\/(atom|reliseii(?:\/(app|preview))?)\/?$/.test(location.pathname);
+        let savedReply = false;
+        let answer = (large ? localPrism(text) : null) ?? port.command(text);
         if (!alive()) return;
         if (answer === null && scopeFor(location.pathname) === "public")
           answer = bindings.publicCommand?.(cmd) ?? null;
         if (answer === null && /^(повтори|повтори ответ|повтори еще раз)$/.test(cmd))
           answer = history[history.length - 1]?.text ?? "Пока нечего повторить.";
+        if (answer === null) answer = quickAnswer(text);
+        const support = inspectSupport(text);
+        if (answer === null && support.reply) answer = support.reply;
+        atom.observeUtterance(text);
+        const recalled = atom.memory.chronologyAnswer(text);
+        if (answer === null && recalled) answer = recalled;
         if (answer === null) {
           const q: Line = { role: "user", text };
           const context = port.context();
           const chat = port.conversation();
-          const reply = await ask([...(chat ?? history).slice(-15), q], context, signal);
+          const packed = atom.memory.askLines(text, 16);
+          atom.latency.mark("genStart");
+          const reply = await ask(packed.length ? packed : [...history, q], context, signal);
           if (!alive()) return;
+          atom.latency.mark("firstPhrase");
           if (chat) port.spoken(q, { role: "assistant", text: reply });
           history.push(q, { role: "assistant", text: reply });
-          if (history.length > 16) history.splice(0, history.length - 16);
-          answer = reply;
+          atom.rememberReply(reply);
+          savedReply = true;
+          if (history.length > 80) history.splice(0, history.length - 80);
+          answer = spokenReply(reply, text);
         }
         if (!answer || !alive()) return;
+        if (!savedReply) atom.rememberReply(answer);
         playing = true;
+        atom.latency.mark("ttsStart");
         await device.speak(answer, signal);
+        if (alive()) atom.latency.finish();
       } catch {
         if (alive()) {
+          if (playing) { port.fail(); return; }
           try {
             playing = true;
             await device.speak("Не получилось ответить. Повторите, пожалуйста.", signal);
@@ -248,7 +321,7 @@ export function siteServices(bindings: SiteBindings) {
         port.fail();
       },
       () => {
-        if (port.signal.aborted) return;
+        if (!validSession()) return;
         if (latest) latest = "pending";
         committed = false;
         if (playing || turn) stop();

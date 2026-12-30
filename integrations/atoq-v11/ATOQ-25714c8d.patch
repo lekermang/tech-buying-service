@@ -1,0 +1,2122 @@
+diff --git a/src/atom/memory/memory.ts b/src/atom/memory/memory.ts
+index 765bed2..450fbe8 100644
+--- a/src/atom/memory/memory.ts
++++ b/src/atom/memory/memory.ts
+@@ -63,7 +63,7 @@ export function memorable(text: string): string | null {
+ 
+ export function isRecallQuestion(text: string): boolean {
+   const n = norm(text);
+-  return /^(?:с чего (?:мы )?начали|что я (?:сказал|спросил|написал)(?:а)? (?:сначала|первым|в начале|первой)|какой был (?:мой )?первый вопрос|с чего начался (?:наш )?разговор|напомни,? с чего (?:мы )?начали)$/.test(n);
++  return /^(?:с чего (?:мы )?начали|что я (?:сказал|спросил|спрашивал|говорил|писал|написал)(?:а)? (?:сначала|первым|в начале(?: разговора)?|в самом начале|первой)|какой был (?:мой )?первый вопрос|с чего начался (?:наш )?разговор|напомни,? с чего (?:мы )?начали)$/.test(n);
+ }
+ 
+ export function isForgetCommand(text: string): boolean {
+diff --git a/src/atom/sphere/AtomSphere.tsx b/src/atom/sphere/AtomSphere.tsx
+index ca0831b..704b900 100644
+--- a/src/atom/sphere/AtomSphere.tsx
++++ b/src/atom/sphere/AtomSphere.tsx
+@@ -6,77 +6,134 @@ import type { LivingLook } from "@/atom/living/useLiving";
+ import { DEFAULT_ORB_VARIANT, decodeVariant } from "@/atom/living/variants";
+ import type { OrbState } from "@/components/atom/AtomOrb";
+ import { cn } from "@/lib/utils";
+-import { SphereRenderer, type SphereInput } from "./renderer";
+-import { SEQUENCE, type SphereShape } from "./shapes";
++import { FORMS, mountPrism, statusForm, type PrismKey, type PrismHost } from "./atom-prism.mjs";
++import { PRISM_EVENT, type PrismSignal } from "./signals";
+ import "./sphere.css";
+ 
+-type Props = { state?: OrbState; level?: number; look?: LivingLook | null; className?: string };
++type Props = {
++  state?: OrbState;
++  level?: number;
++  look?: LivingLook | null;
++  className?: string;
++  phase?: string;
++  answer?: string;
++  kind?: string;
++};
+ const STATE: Partial<Record<OrbState, LivingState>> = { processing: "thinking", interrupted: "idle" };
+-const PLAIN: LivingLook = { variant: 1, expression: "neutral", speed: 1, frozen: false, auto: false, image: null };
++const PLAIN: LivingLook = { variant: DEFAULT_ORB_VARIANT, expression: "neutral", speed: 1, frozen: false, auto: false, image: null };
++const EMOTION = { smile: "smile", sad: "sad", surprise: "wow", neutral: "idle" } as const;
+ 
+-/** Что показать: смену фигур образца, одну из них или облик, который пользователь выбрал командой. */
+-function choose(look?: LivingLook | null): { hold: SphereShape | null; custom: boolean } {
+-  if (!look) return { hold: null, custom: false };
+-  if (look.image) return { hold: null, custom: true };
+-  if (look.variant === DEFAULT_ORB_VARIANT) return { hold: look.expression === "neutral" ? null : "face", custom: false };
+-  const v = decodeVariant(look.variant), key = SHAPES[v.shape].key;
+-  const known = SEQUENCE.find((s) => s === key);
+-  return known && !v.palette ? { hold: known, custom: false } : { hold: null, custom: true };
++function resting(look?: LivingLook | null): PrismKey | null {
++  if (!look) return "idle";
++  if (look.image) return null;
++  if (look.expression !== "neutral") return EMOTION[look.expression];
++  if (look.variant === DEFAULT_ORB_VARIANT) return "idle";
++  const v = decodeVariant(look.variant);
++  if (v.palette || v.motion || v.twist || v.orbit || v.rhythm) return null;
++  const key = SHAPES[v.shape]?.key;
++  if (key === "orb") return "idle";
++  if (key === "atom") return "think";
++  return key && Object.hasOwn(FORMS, key) ? key as PrismKey : null;
+ }
+ 
+-/** Большой АТОМ: тёмное стекло, радужный обод и облако частиц, которое перетекает из фигуры в фигуру. */
+-const AtomSphere = ({ state = "idle", level = 0, look, className }: Props) => {
++/** One canvas per existing slot. This component never opens a microphone or sends a request. */
++const AtomSphere = ({ state = "idle", level = 0, look, className, phase, answer, kind }: Props) => {
++  const node = useRef<HTMLDivElement>(null);
+   const canvas = useRef<HTMLCanvasElement>(null);
+-  const engine = useRef<SphereRenderer | null>(null);
++  const host = useRef<PrismHost | null>(null);
+   const [failed, setFailed] = useState(false);
+-  const [ready, setReady] = useState(false);
+   const [calm, setCalm] = useState(false);
+-  const plain = !look;
++  const [signal, setSignal] = useState<PrismSignal | null>(null);
++  const [guide, setGuide] = useState<HTMLElement | null>(null);
++  const frozen = calm || !!look?.frozen;
++  const live = STATE[state] || (state as LivingState);
++  const rest = resting(look);
++  const status = statusForm(state, phase, answer, kind);
++  const priority = !!phase || (!!answer && answer !== "idle") || ["error","executing","success","interrupted"].includes(state);
++  const prompt = priority ? null : signal;
++  const key = prompt?.key ?? (status === "idle" ? rest : status);
++  const old = failed || !key;
++  const target = phase === "photo" ? guide : prompt?.target;
++
+   useEffect(() => {
+-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+-    const sync = () => setCalm((plain && mq.matches) || document.documentElement.classList.contains("atom-reduce-motion"));
++    const sync = () => setCalm(document.documentElement.classList.contains("atom-reduce-motion"));
++    let timer: number | undefined;
++    function clear() { window.clearTimeout(timer); setSignal(null); }
++    function onEvent(e: Event) {
++      // Ignore decorative copies such as the install page illustration.
++      if (!node.current?.closest("[data-atom-hero],[data-atom-air],[data-atom-staff-hero]")) return;
++      const detail = (e as CustomEvent<PrismSignal>).detail;
++      if (!detail || !Object.hasOwn(FORMS, detail.key) || detail.key === "picture") return;
++      clear();
++      if (detail.key !== "idle") {
++        setSignal(detail);
++        timer = window.setTimeout(clear, detail.key === "point" ? 2800 : 5500);
++      }
++    }
+     sync();
+-    mq.addEventListener("change", sync);
+     window.addEventListener("atom-prefs", sync);
+-    return () => { mq.removeEventListener("change", sync); window.removeEventListener("atom-prefs", sync); };
+-  }, [plain]);
+-  const live = STATE[state] || (state as LivingState);
+-  const { hold, custom } = choose(look);
+-  const old = custom || failed;
+-  const input: SphereInput = { state: live, level, speed: look?.speed ?? 1, frozen: calm || !!look?.frozen, hold };
+-  const latest = useRef(input);
+-  latest.current = input;
+-
++    window.addEventListener(PRISM_EVENT, onEvent);
++    window.addEventListener("atom-auth-change", clear);
++    document.addEventListener("visibilitychange", clear);
++    return () => {
++      window.clearTimeout(timer);
++      window.removeEventListener("atom-prefs", sync);
++      window.removeEventListener(PRISM_EVENT, onEvent);
++      window.removeEventListener("atom-auth-change", clear);
++      document.removeEventListener("visibilitychange", clear);
++    };
++  }, []);
++  useEffect(() => {
++    if (phase !== "photo") { setGuide(null); return; }
++    const timer = window.setTimeout(() => {
++      setGuide(document.querySelector<HTMLElement>("[data-prism-attach]"));
++    }, 1900);
++    return () => window.clearTimeout(timer);
++  }, [phase]);
+   useEffect(() => {
+     const c = canvas.current;
+     if (old || !c) return;
+-    let e: SphereRenderer;
+-    try { e = new SphereRenderer(c, latest.current, () => setReady(true)); } catch { setFailed(true); return; }
+-    engine.current = e;
+-    const size = () => e.resize(c.clientWidth);
+-    size();
+-    const ro = new ResizeObserver(size);
+-    ro.observe(c);
+-    return () => {
+-      ro.disconnect();
+-      e.destroy();
+-      engine.current = null;
+-      setReady(false);
+-    };
++    const fail = () => setFailed(true);
++    let player: PrismHost;
++    try { player = mountPrism(c); } catch { fail(); return; }
++    host.current = player;
++    c.addEventListener("contextlost", fail);
++    return () => { c.removeEventListener("contextlost", fail); player.destroy(); host.current = null; };
+   }, [old]);
+-  useEffect(() => { engine.current?.setInput(latest.current); }, [live, level, input.speed, input.frozen, hold]);
++  useEffect(() => {
++    const p = host.current;
++    if (!p || old || !key) return;
++    p.freeze(frozen);
++    p.state(state);
++    p.speed(look?.speed ?? 1);
++    if (target instanceof HTMLElement && target.isConnected) {
++      const point = () => { if (target.isConnected) p.pointTo(target); };
++      point();
++      target.setAttribute("data-prism-lit","");
++      window.addEventListener("resize", point);
++      window.addEventListener("scroll", point, true);
++      return () => {
++        target.removeAttribute("data-prism-lit");
++        window.removeEventListener("resize", point);
++        window.removeEventListener("scroll", point, true);
++      };
++    }
++    p.set(key, { duration: state === "listening" || state === "speaking" ? 0.64 : 0.96 });
++  }, [old, key, state, target, frozen, look?.speed]);
++  useEffect(() => { host.current?.level(level); }, [old, level]);
+ 
+   return (
+-    <div aria-hidden data-atom-sphere={old ? "custom" : "main"} data-state={live} className={cn("atom-sphere", className)}>
+-      <span className="atom-sphere-glow"><i /></span>
+-      <span className="atom-sphere-glass">
+-        {old ? <LivingSphere look={custom ? look! : { ...PLAIN, frozen: input.frozen }} state={live} level={level} mode="full" bare className="h-full w-full" />
+-          : <canvas ref={canvas} className={cn("block h-full w-full transition-opacity duration-700", !ready && "opacity-0")} />}
+-      </span>
+-      <span className="atom-sphere-shine"><i /></span>
+-      <span className="atom-sphere-rim" />
++    <div ref={node} aria-hidden data-atom-sphere={old ? "custom" : "main"} data-state={live}
++      data-prism={old ? undefined : target ? "point" : key} className={cn("atom-sphere", className)}>
++      {old ? <>
++        <span className="atom-sphere-glow"><i /></span>
++        <span className="atom-sphere-glass">
++          <LivingSphere look={look ?? { ...PLAIN, frozen }} state={live} level={level} mode="full" bare className="h-full w-full" />
++        </span>
++        <span className="atom-sphere-shine"><i /></span>
++        <span className="atom-sphere-rim" />
++      </> : <canvas ref={canvas} className="atom-prism-canvas" />}
+     </div>
+   );
+ };
+-
+ export default AtomSphere;
+diff --git a/src/atom/sphere/atom-prism.d.mts b/src/atom/sphere/atom-prism.d.mts
+new file mode 100644
+index 0000000..62ef9de
+--- /dev/null
++++ b/src/atom/sphere/atom-prism.d.mts
+@@ -0,0 +1,30 @@
++export type PrismKey = "idle" | "listen" | "think" | "talk" | "robot" | "face" | "smile" | "wink" | "wow" | "joy" | "sad" | "love" | "sleep" | "cat" | "fox" | "owl" | "bunny" | "panda" | "butterfly" | "whale" | "heart" | "star" | "planet" | "galaxy" | "infinity" | "flower" | "dna" | "sun" | "photo" | "video" | "music" | "code" | "text" | "search" | "site" | "idea" | "rocket" | "working" | "confirm" | "done" | "error" | "stop" | "point" | "up" | "down" | "left" | "right" | "picture";
++export const FORMS: Readonly<Record<PrismKey,string>>;
++export function prismCommand(text:string,loose?:boolean):PrismKey|null;
++export function statusForm(state?:string,phase?:string,answer?:string,kind?:string):PrismKey;
++export function angleTo(origin:Element,destination:Element):number;
++type Motion={instant?:boolean;angle?:number;duration?:number};
++type Source=HTMLImageElement | HTMLCanvasElement | ImageBitmap;
++type Settings={lite?:boolean;density?:number;getLevel?:()=>number;};
++export class Prism {
++ constructor(canvas:HTMLCanvasElement | OffscreenCanvas, options?:Settings);
++ readonly key:PrismKey;
++ resize(px:number):void;
++ set(key:PrismKey,opts?:Motion):boolean;
++ setImage(image:Source,opts?:Motion):boolean;
++ clearImage():void;
++ frame(delta?:number,level?:number):void;
++}
++export interface PrismHost {
++ set(key:PrismKey,opts?:Motion):boolean;
++ state(value:string):void;
++ level(n:number):void;
++ speed(n:number):void;
++ freeze(value:boolean):void;
++ image(image:Source):boolean;
++ forget():void;
++ pointTo(destination:Element):boolean;
++ resize():void;
++ destroy():void;
++}
++export function mountPrism(canvas:HTMLCanvasElement,settings?:Settings):PrismHost;
+diff --git a/src/atom/sphere/atom-prism.mjs b/src/atom/sphere/atom-prism.mjs
+new file mode 100644
+index 0000000..302dd1e
+--- /dev/null
++++ b/src/atom/sphere/atom-prism.mjs
+@@ -0,0 +1,678 @@
++/**
++ * Атом • Световые образы. Один Canvas 2D, никаких сетевых запросов и захвата микрофона.
++ * Координаты в системе сферы радиусом 100. Рёбра и частицы проходят одну проекцию.
++ */
++const PI=Math.PI, TAU=2*PI, {sin,cos,sqrt,exp,abs,pow,min,max}=Math;
++const clamp=(x,a=0,b=1)=>max(a,min(b,x)), mix=(a,b,k)=>a+(b-a)*k;
++function smooth(x) { x=clamp(x);return x*x*(3-2*x) }
++function random(seed=734) {return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}}
++const hues=['#57eaff','#779eff','#c590ff','#ff8fcc','#fff2ff','#60ffd8','#ffca78','#ff847e','#8af6ff','#f2e7ff'];
++const C=0,B=1,V=2,P=3,W=4,G=5,Y=6,R=7,I=8,L=9;
++function surface(n){
++ const c=typeof document!=='undefined'?document.createElement('canvas'):new OffscreenCanvas(n,n);
++ c.width=c.height=n;return c;
++}
++function path(g,p,closed=false){
++ g.beginPath();g.moveTo(p[0],p[1]);for(let j=2;j<p.length;j+=2)g.lineTo(p[j],p[j+1]);if(closed)g.closePath();
++}
++function light(g,x,y,w,h,color,a,angle=0) {
++ if(!(a>0&&w>0&&h>0))return;
++ g.save();g.translate(x,y);if(angle)g.rotate(angle);g.scale(w,h);
++ const q=g.createRadialGradient(0,0,0,0,0,1);
++ q.addColorStop(0,color);q.addColorStop(.24,color+'9b');q.addColorStop(.55,color+'32');q.addColorStop(1,color+'00');
++ g.globalAlpha=clamp(a);g.fillStyle=q;g.fillRect(-1,-1,2,2);g.restore();
++}
++function flare(g,x,y,s,c,a,r=0) {
++ light(g,x,y,s,s,c,.52*a); light(g,x,y,s*.72,s*.045,'#c9eeff',.7*a,r);
++ light(g,x,y,s*.045,s*.47,'#ffffff',.5*a,r);
++ light(g,x,y,s*.16,s*.16,'#ffffff',a);
++}
++// Thin film iridescence, Fresnel bands, caustics and soft-box reflected in curved glass.
++function glass(size,n){
++ const back=surface(size),front=surface(size);
++ const g=back.getContext('2d'),f=front.getContext('2d');
++ const pixels=g.createImageData(size,size),data=pixels.data;
++ const gauss=(x)=>exp(-x*x);
++ for(let py=0,j=0;py<size;py++)for(let px=0;px<size;px++,j+=4){
++   const x=(px+.5-size*.5)/n,y=(py+.5-size*.5)/n,d=sqrt(x*x+y*y),e=1-d;
++   if(e<-.34)continue;
++   if(e>.48){const h=gauss((x+.4)*1.6)*gauss((y+.4)*2.1);data[j]=5+9*d*d+6*h;data[j+1]=12+10*d*d+14*h;data[j+2]=36+22*d*d+27*h;data[j+3]=247;continue}const a=Math.atan2(y,x);
++   const v=.5+.5*sin(a*2.85+.9+2*sin(2*a+.35)+e*27);
++   const s=.5+.5*cos(a*5-1.6+e*16);
++   const ca=.48+.31*sin(a*6.4+e*43)+.19*sin(a*13+1.6-e*37);
++   const gl=(.58+.42*s)*(.65+.35*ca);
++   const bright=gauss((e-.008)*245)*.89+gauss(e*87)*.37;
++   const wall=gl*(.9*gauss((e-.009)*43)+.48*gauss((e-.04)*23)+.24*gauss((e-.06)*9));
++   const b=gauss((e-.025-.012*sin(a*8))*280)*.63*max(0,sin(a*9+1.4));
++   const caustic=(gauss((e-.079+.047*sin(a*4-.9))*65)*.34+gauss((e-.14-.05*sin(6*a))*127)*.16)*ca*ca;
++   const ca2=(gauss((e-.12-.099*sin(5*a+2.6))*33)*.15+gauss((e-.148-.134*cos(a*5))*84)*.34)*max(0,cos(a*8));
++   const k=wall+caustic+b+ca2;
++   const r=44+114*v+31*ca,gr=110+97*(1-v)+35*s;
++   const h=gauss((x+.4)*1.6)*gauss((y+.4)*2.1);
++   const glow=gauss((e+.03)*8)*(.49+.45*s);
++   if(e>=0){
++    data[j]=5+9*d*d+6*h+r*k+bright*186;
++    data[j+1]=12+10*d*d+14*h+gr*k+bright*211;
++    data[j+2]=36+22*d*d+27*h+300*k+bright*264;
++    data[j+3]=247;
++   } else {
++    data[j]=33+v*60+wall*92+bright*220;data[j+1]=74+(1-v)*42+wall*121+bright*223;
++    data[j+2]=250;data[j+3]=min(255,glow*110+wall*140+bright*255);
++   }
++ }
++ g.putImageData(pixels,0,0);
++ f.translate(size/2,size/2);f.scale(n/100,n/100);
++ f.beginPath();f.arc(0,0,99.86,0,TAU);f.clip();
++ // Window light, sky and floor bounce. The bands are intentionally asymmetric.
++ function lens(p,x,y,x2,y2,stops){
++  const q=f.createLinearGradient(x,y,x2,y2);for(let t of stops)q.addColorStop(...t);
++  f.fillStyle=q;f.beginPath();f.moveTo(...p[0]);for(const a of p.slice(1))f.bezierCurveTo(...a);f.closePath();f.fill();
++ }
++ lens([[-86,-45],[-53,-97,-10,-105,30,-84],[3,-78,-8,-65,-15,-57],[-40,-60,-66,-55,-86,-45]],-63,-87,-7,-45,[[0,'#b5efff04'],[.24,'#fbfffffa'],[.41,'#daebffce'],[.7,'#a4baff51'],[1,'#5771f300']]);
++ lens([[-80,-25],[-75,-41,-68,-51,-62,-53],[-61,-49,-59,-45,-56,-42],[-68,-37,-77,-24,-80,-16]],-74,-53,-69,-21,[[0,'#ffffffc0'],[.31,'#ccdfff7c'],[1,'#a6cfff00']]);
++ lens([[-74,-54],[-60,-78,-27,-100,4,-94],[-26,-89,-54,-77,-74,-54]],-65,-61,-19,-96,[[0,'#8feeff22'],[.54,'#ffffffca'],[1,'#ffffff51']]);
++ lens([[82,8],[91,35,67,72,37,85],[74,71,91,36,82,8]],65,75,90,25,[[0,'#7ae3ff11'],[.35,'#f9fcffb5'],[1,'#b4ceff08']]);
++ lens([[3,92],[34,89,79,71,93,26],[86,69,39,94,3,92]],69,45,36,89,[[0,'#a1a0ff20'],[.64,'#e1fbff99'],[1,'#9bcdff04']]);
++ f.globalCompositeOperation='lighter';
++ light(f,-48,-80,45,13,'#87dfff',.47,-.54);
++ light(f,-32,-93,19,1.3,'#ffffff',.8,-.25);
++ light(f,64,-68,34,5,'#c4c6ff',.45,.76);
++ light(f,59,76,34,4,'#c2faff',.52,-.7);
++ light(f,-82,48,20,3,'#dcd5ff',.53,1.05);
++ return {back,front};
++}
++function sprite(i){
++ const s=surface(32),c=s.getContext('2d'),h=typeof i==='string'?i:hues[i],p=c.createRadialGradient(16,16,0,16,16,16);
++ p.addColorStop(0,'#ffffff');p.addColorStop(.125,h);p.addColorStop(.205,h+'e6');p.addColorStop(.32,h+'5c');p.addColorStop(.59,h+'14');p.addColorStop(1,h+'00');
++ c.fillStyle=p;c.fillRect(0,0,32,32);return s;
++}
++// A current is a sequence of cubic space curves. Harmonics move the control points,
++// while particles continue travelling along the curve independent of frame rate.
++function fields(t,p){
++ const s=sin(t*.72),f=cos(t*.53),q=sin(t*.41),u=cos(t*.87);
++ const x=-4+8*s, y=12+8*f-7*p;
++ return [
++ [[-94,-18+6*u],[-71,-20+8*s],[-60,11+9*q],[x,y],[18+6*f,41+4*s],[73,35+8*q],[52+5*u,73],[42,85],[21+4*s,92],[6,97]],
++ [[-86,47+3*q],[-87,19+7*u],[-59,54+5*s],[x,y],[26,-4],[91,-47+3*f],[55+7*s,-72],[43,-83],[18,-88],[-6,-94]],
++ [[-61+5*s,74],[-68,47],[-38,53],[-32+6*q,16+6*f],[-25,-33-6*s],[54,-7+8*u],[64+4*s,-41],[75,-58],[56,-69],[47,-76]],
++ [[-86,45],[-58,28+7*s],[-23,58],[x,y],[23,1+7*u],[38,-42+9*s],[76,-29+9*q],[86,-26],[95,-23],[98,-5]],
++ [[-91,-21],[-75,-68],[-29,-83+12*f],[-2,-60], [36,-32+8*q],[-39,1],[x,y],[32,29],[30+12*s,77],[-7,88]],
++ ];
++}
++function cubic(k,v,side,t,band){
++ const m=(k.length-1)/3,d=clamp(v)*m,a=min(m-1,d|0)*3,f=d-a/3,g=1-f,A=g*g*g,B=3*g*g*f,C=3*g*f*f,D=f*f*f;
++ const h=k[a],i=k[a+1],j=k[a+2],l=k[a+3],x=h[0]*A+i[0]*B+j[0]*C+l[0]*D,y=h[1]*A+i[1]*B+j[1]*C+l[1]*D;
++ const phase=v*13+band*2.9+t*.52;
++ const wave=sin(v*PI)*side*(15+9.6*cos(v*9+band+t*.36))*(.81+.32*cos(side*4+v*13+t*.61));
++ return [x+wave*cos(phase+side*.66),y+wave*sin(phase+side*.66),22*sin(v*9+band*2.8+t*.38)+wave];
++}
++function ribbons(g,k,t,a,level,lite){
++ if(a<=.001)return;
++ g.lineCap='round';g.lineJoin='round';
++ const n=lite?7:15;
++ for(let b=4;b>=0;b--){
++  const color=['#1dc4ff','#9e5aff','#36b5ff','#b44dff','#3967ec'][b];
++  const gain=a*[1,.96,.96,.63,.24][b];
++  const grad=g.createLinearGradient(k[b][0][0],k[b][0][1],k[b][6][0],k[b][6][1]);
++  grad.addColorStop(0,color);grad.addColorStop(.52,['#229bff','#9891ff','#21ecff','#955cff','#4187ff'][b]);grad.addColorStop(1,b===2?'#965aff':color);
++  g.strokeStyle=grad;
++  for(let j=0;j<=n*2;j++){
++    const side=(j-n)/n, thin=exp(-abs(side)*1.8);
++    const points=[];
++    for(let i=0;i<=72;i++){const p=cubic(k[b],i/72,side,t,b);points.push(p[0],p[1])}
++    path(g,points);
++    if(j===n){
++      for(const [w,alpha] of [[27,.014],[21,.016],[16,.024],[12,.035],[9,.04],[6,.06],[3.3,.11],[1.35,.22],[.48,.54]]){
++        g.lineWidth=w*(1+level*.24);g.globalAlpha=gain*alpha;g.stroke();
++      }
++    } else {
++      g.lineWidth=.13+(j%3)*.07;g.globalAlpha=(.07+.36*thin)*gain*(.74+.24*sin(j*77+t+b));g.stroke();
++    }
++  }
++  for(const [n,u] of [[0,12],[3,15],[6,19]]){
++    const p=k[b][n];if(n===3&&b!==2)continue;light(g,p[0],p[1],u*1.6,u*1.6,color,.6*gain);light(g,p[0],p[1],u,u,color,.56*gain);
++    light(g,p[0],p[1],u*.28,u*.28,color,.62*gain);
++  }
++  for(let i=0;i<2;i++){
++   const v=(t*(.107+.02*b)+i*.5+b*.235)%1, p=cubic(k[b],v,0,t,b);
++   flare(g,p[0],p[1],7+3*sin(t+b),color,gain*sin(v*PI)*.91,t*.31+b);
++  }
++ }
++ const [x,y]=k[0][3];
++ light(g,x,y,44,40,'#22b1ff',a*.44);light(g,x,y,22,22,'#60d6ff',a*.47);
++ flare(g,x,y,32+4*sin(2*t)+level*11,'#57dfff',a*.81,-.6+t*.07);
++ flare(g,x,y,15,'#97e0ff',a*.83,.2-t*.06);
++}
++
++export const FORMS = {
++ idle:'Сфера',listen:'Слушаю',think:'Думаю',talk:'Говорю',robot:'Робот',face:'Лицо',smile:'Улыбка',wink:'Подмигивание',wow:'Удивление',joy:'Смех',sad:'Грусть',love:'Влюблённость',sleep:'Сон',
++ cat:'Кот',fox:'Лиса',owl:'Сова',bunny:'Кролик',panda:'Панда',butterfly:'Бабочка',whale:'Кит',
++ heart:'Сердце',star:'Звезда',planet:'Сатурн',galaxy:'Галактика',infinity:'Бесконечность',flower:'Цветок',dna:'ДНК',sun:'Солнце',
++ photo:'Изображение',video:'Видео',music:'Музыка',code:'Код',text:'Текст',search:'Поиск',site:'Сайт',idea:'Идея',rocket:'Запуск',working:'Выполняю',confirm:'Подтверждение',done:'Готово',error:'Ошибка',stop:'Пауза',point:'Подсказка',up:'Вверх',down:'Вниз',left:'Влево',right:'Вправо',picture:'Ваше фото'
++};
++const portraits=['talk','robot','smile','wink','wow','joy','sad','love','sleep'];
++function curve(a){
++ const p=a.slice(0,2);
++ for(const seg of a.slice(2)){
++  const [x,y]=p.slice(-2);
++  if(seg.length===2)p.push(...seg);
++  else if(seg.length===4)for(let k=1;k<=15;k++){
++   let f=k/15,g=1-f;p.push(g*g*x+2*f*g*seg[0]+f*f*seg[2],g*g*y+2*f*g*seg[1]+f*f*seg[3])
++  }else if(seg.length===6)for(let k=1;k<=24;k++){
++   let t=k/24,u=1-t;p.push(x*u**3+3*u*u*t*seg[0]+3*u*t*t*seg[2]+t**3*seg[4],y*u**3+3*u*u*t*seg[1]+3*u*t*t*seg[3]+t**3*seg[5])
++  }
++ }
++ return p;
++}
++function form(key,n){
++ const lines=[],seed=random(77);
++ const line=(pts,c=C,w=1,b='',fill=0,z=0)=>{lines.push({p:new Float32Array(pts),c,w,b,fill,z})};
++ const arc=(a,...rest)=>line(curve(a),...rest);
++ const mirror=(a,c,w,b,fill,z)=>{
++  const p=curve(a);line(p,c,w,b,fill,z);
++  line(p.map((q,i)=>i%2?q:-q),c,w,b&&b.startsWith('e')?'eR':b,fill,z);
++ };
++ const param=(fn,m,...args)=>{const a=[];for(let i=0;i<=m;i++)a.push(...fn(i/m*TAU));line(a,...args)};
++ const oval=(x,y,r,s,c,w=1,b='',fill=0,rot=0,z=0)=>param(a=>[x+r*cos(a)*cos(rot)-s*sin(a)*sin(rot),y+s*sin(a)*cos(rot)+r*cos(a)*sin(rot)],54,c,w,b,fill,z);
++ const disk=(x,y,r,c,b='',z=5)=>oval(x,y,r,r,c,1,b,.86,0,z);
++ const box=(x,y,w,h,r,...args)=>arc([x+r,y,[x+w-r,y],[x+w,y,x+w,y+r],[x+w,y+h-r],[x+w,y+h,x+w-r,y+h],[x+r,y+h],[x,y+h,x,y+h-r],[x,y+r],[x,y,x+r,y]],...args);
++ const heart=(x,y,s,c,w,b)=>param(a=>[x+s*16*pow(sin(a),3),y-s*(13*cos(a)-5*cos(2*a)-2*cos(3*a)-cos(4*a))],120,c,w,b,.15);
++ const eyes=(x,y,r=6,col=I)=>{
++  for(let d of [-1,1]){
++   const b=d===-1?'eL':'eR',u=x*d;oval(u,y,r,r*1.35,col,1.3,b,.25,0,9);
++   oval(u,y,r*.54,r*.85,col,.7,b,.48,0,11);disk(u-r*.23,y-r*.49,r*.21,W,b,13);
++  }
++ };
++ const cheeks=(x,y)=>{for(let d of [-1,1])oval(d*x,y,6,2.1,P,.76,'',.32,0,7)};
++ const whiskers=()=>{for(const d of [-1,1])for(let i=-1;i<2;i++)arc([d*27,19+i*4,[d*49,17+i*7,d*70,19+i*12]],i?B:I,.72)};
++ const nose=(y=15)=>{arc([-5,y,[-5,y-3,5,y-3,5,y],[0,y+6],[-5,y]],P,1.1,'',.72,12);mirror([0,y+5,[-1,y+13,-9,y+15,-13,y+8]],L,1.5,'m',0,10)};
++ if(portraits.includes(key)){
++  // Curved front shield, side panels, antenna and articulated features.
++  box(-54,-33,108,77,29,B,1.25,'',.115,-1);
++  box(-48,-27,96,63,24,C,.58,'',.042,3);
++  mirror([-52,15,[-57,11,-57,-9,-50,-15]],I,1.1);
++  mirror([-54,24,[-63,4,-47,-30,-24,-31]],V,.45);
++  mirror([-54,-7,[-67,-11,-66,23,-54,19]],V,2,'',.24,-3);
++  mirror([-64,0,[-65,10]],I,2);
++  arc([-24,42,[2,49,26,41]],V,1);
++  arc([0,-34,[0,-52]],I,1.15,'antenna');oval(0,-57,5,5,P,1.5,'antenna',.4);disk(0,-57,1.7,W,'antenna');
++  for(const d of [-1,1]){
++   const x=d*21,y=1,b=d===-1?'eL':'eR';
++   if(key==='love')heart(x,y,.58,P,1.64,b);
++   else if(key==='joy'||key==='smile'||(key==='wink'&&d>0))arc([x-9,y+1,[x-5,y-10,x+6,y-10,x+9,y+1]],I,2.55,b,0,11);
++   else if(key==='sleep')arc([x-9,y,[x,y+8,x+9,y]],I,2,b,0,11);
++   else {
++    oval(x,y,key==='wow'?8:5.7,key==='wow'?11:9,I,1.42,b,.64,0,11);
++    disk(x-1,y-3,2.3,W,b,12);
++   }
++   if(key==='sad'||key==='wow')arc([x-7*d,-16,[x,-15,x+7*d,key==='sad'?-11:-16]],I,1.4);
++  }
++  if(key==='wow'||key==='sleep')oval(0,20,5.6,key==='wow'?7:3,P,1.9,'m',.1,0,9);
++  else if(key==='sad')arc([-12,24,[0,12,12,24]],P,2,'m',0,9);
++  else {
++   const wide=['joy','love'].includes(key);
++   arc([-14,16,[0,wide?30:24,14,16]],L,1.7,'m',0,11);
++   if(wide||key==='talk')arc([-14,16,[-6,wide?34:27,6,wide?34:27,14,16]],P,1.38,'mouth',.22,10)
++  }
++  if(!['sleep','sad','robot'].includes(key))cheeks(32,14);
++  if(key==='sleep') {line([39,-35,49,-35,39,-24,49,-24],V,1.25,'float');line([49,-53,63,-53,49,-39,63,-39],I,1.25,'float')}
++ } else if(key==='face'){
++  mirror([0,-67,[-39,-67,-52,-42,-48,-8],[-46,29,-23,61,-6,64],[0,65]],B,1.15,'',.05);
++  mirror([-47,-16,[-38,-35,-24,-35,-9,-23]],V,.65);
++  mirror([-35,-14,[-27,-23,-13,-21,-8,-14],[-16,-9,-26,-8,-35,-14]],I,1.1,'eL',.12,8);
++  mirror([-38,-28,[-29,-34,-16,-33,-8,-28]],L,1.34);
++  for(let x of [-21,21]){oval(x,-15,4,4,C,1.2,x<0?'eL':'eR',.6,0,11);disk(x-1,-16,1.1,W,x<0?'eL':'eR',13)}
++  mirror([-8,-15,[-7,1,-17,9,-7,10],[-5,10,-3,13,0,13]],C,.69,'',0,18);
++  mirror([0,24,[-5,20,-11,27,-21,23],[-11,36,-5,37,0,37]],P,1.37,'m',.2,12);
++  arc([-20,23,[-9,31,9,31,20,23]],L,1.25,'m',0,13);
++  for(let i=0;i<6;i++)mirror([-43+i,-30-i*2,[-51+i*3,11,-33+i*3,39,-16+i,55]],i%2?C:B,.27);
++  mirror([-43,-1,[-35,3,-22,4,-12,1]],B,.51);
++  mirror([-38,11,[-31,18,-28,17,-24,22]],V,.45);
++  arc([-9,47,[0,49,9,47]],C,.55);
++ } else if(key==='cat'){
++  mirror([0,-35,[-12,-35,-16,-33,-23,-32],[-42,-45,-52,-58,-53,-52],[-56,-35,-52,-16,-48,-9],[-64,25,-35,51,0,51]],C,1.6,'',.11);
++  mirror([-43,-14,[-48,-30,-46,-42],[-37,-35,-30,-28]],P,1.32,'',.2);
++  mirror([-30,-1,[-22,-10,-14,-8,-12,0],[-13,10,-24,11,-30,-1]],I,1.4,'eL',.2,9);
++  for(let x of [-21,21])oval(x,1,1.7,5,G,.93,x<0?'eL':'eR',.9,0,12);
++  mirror([-23,-24,[-19,-19,-17,-18]],B,.81);
++  line([-7,-32,0,-19,7,-32],V,1.15);
++  whiskers();nose(13);cheeks(33,12);
++ } else if(key==='fox'){
++  mirror([0,-29,[-23,-24],[-53,-52],[-48,-8],[-60,7],[-48,8],[-55,18],[-38,19,-9,45,-4,52],[0,54]],Y,1.7,'',.15);
++  mirror([-44,-10,[-46,-37],[-29,-19]],R,1.3,'',.23);
++  mirror([-49,10,[-21,9,-11,26,0,48]],I,1.31,'',.11);
++  mirror([-31,-1,[-23,0,-9,4,-13,10],[-20,12,-27,6,-31,-1]],I,1.58,'eL',.3,8);
++  mirror([-23,-23,[-15,-14,0,24]],R,.81);oval(0,43,6,4,W,1.33,'',.5);
++ } else if(key==='bunny'){
++  mirror([0,-22,[-11,-22],[-13,-74,-33,-81,-35,-61],[-38,-45,-30,-22,-25,-14],[-58,10,-46,56,0,55]],I,1.55,'',.1);
++  mirror([-19,-24,[-21,-51,-32,-70,-29,-48],[-28,-36,-23,-25]],P,1.31,'',.15);
++  eyes(20,12,4.7);nose(23);cheeks(30,26);
++ } else if(key==='panda'){
++  for(let d of [-1,1]){
++   oval(d*38,-30,17,17,V,1.6,'',.19);
++   oval(d*22,2,12,17,V,1.35,'',.19,-d*.5);
++  }
++  oval(0,6,49,45,I,1.7,'',.07);
++  eyes(20,1,4.6);nose(17);cheeks(32,20);
++ } else if(key==='owl'){
++  mirror([0,-32,[-29,-28,-42,-41,-49,-46],[-50,-24,-47,-19,-46,-15],[-68,17,-22,53,0,60]],V,1.7,'',.13);
++  for(let d of [-1,1]){oval(d*23,0,21,21,C,1.32,'',.09);oval(d*23,0,16,16,I,.71);arc([d*3,-14,[d*17,-7,d*31,-33,d*42,-28]],Y,1.16)}
++  eyes(23,0,7.3,Y);line([-7,16,0,28,7,16,0,13,-7,16],Y,1.21,'',.38);
++  for(let i of [-15,0,15])arc([i-6,32,[i,42,i+6,32]],I,1.12);
++ } else if(key==='whale'){
++  arc([-60,0,[-49,-33,-9,-36,10,-12],[35,14,45,-2,49,-20],[41,-20,32,-40,34,-47],[44,-44,55,-38,55,-30],[61,-43,75,-40,79,-39],[75,-29,66,-21,59,-19],[56,25,26,45,-16,39],[-50,35,-64,21,-60,0]],C,1.81,'',.14);
++  arc([-59,11,[-18,34,-6,0]],I,1.43);arc([-8,12,[11,36,26,34],[21,16,10,11]],V,1.31,'',.23);
++  disk(-32,-2,3.8,W,'eL');oval(-23,-46,4,4,I,1,'float');oval(-11,-60,6,6,C,1,'float');
++ } else if(key==='butterfly'){
++  mirror([-3,6,[-21,-49,-78,-71,-68,-37],[-55,2,-44,3,-31,6],[-68,18,-31,77,-14,43],[-8,33,-4,18,-3,6]],V,1.67,'wing',.13);
++  mirror([-4,5,[-34,-38,-72,-58,-57,-29],[-41,-9,-37,-2,-4,5]],C,1.21,'wing',.09);
++  mirror([-3,10,[-34,14,-38,27,-26,40],[-17,47,-9,28,-3,10]],P,1.21,'wing',.06);
++  for(let i=0;i<4;i++)mirror([-4,5,[-35,-6-i*5,-43-i*6,-15-i*7]],C,.6,'wing');
++  mirror([0,-14,[-4,-27,-13,-34]],I,1.08);oval(0,4,2,21,W,1.3,'',.3);
++ } else if(key==='heart')heart(0,-6,3.65,P,2.2,'beat');
++ else if(key==='star'){
++  const corners=Array.from({length:10},(_,i)=>{const a=i*PI/5-PI/2;return [cos(a)*(i%2?35:70),sin(a)*(i%2?35:70)]});
++  const edge=(u,v)=>corners[u%10].map((x,i)=>mix(x,corners[v%10][i],.2));
++  let pts=[...edge(0,9)];for(let j=0;j<10;j++){pts.push([...corners[j],...edge(j,j+1)],edge(j+1,j))}arc(pts,Y,2.18,'beat',.1);
++ } else if(key==='infinity'){
++  param(t=>[64*cos(t),28*sin(2*t)],146,I,2.45,'beat');
++  param(t=>[58*cos(t),24*sin(2*t)],146,V,.9,'beat');
++ } else if(key==='planet'){
++  oval(0,0,39,39,V,1.41,'',.13);
++  for(let i=-2;i<=2;i++){let y=i*13,r=sqrt(39**2-y*y);arc([-r,y,[0,y+10,r,y]],i%2?B:P,.81)}
++  for(let i=0;i<4;i++)oval(0,0,72-i*3,16-i*1.5,i%2?B:I,i?1.06:1.75,'ring',0,-.4,9);
++  disk(46,-43,4,I,'float');
++ } else if(key==='galaxy'){
++  for(let i=0;i<6;i++)param(t=>{const r=10.4*t,a=t*1.08+i*PI/3;return[r*cos(a),r*sin(a)]},105,i%2?V:C,1,'galaxy');
++  disk(0,0,5,L);
++ } else if(key==='flower'){
++  for(let i=0;i<10;i++){let t=i*PI/5;oval(cos(t)*33,sin(t)*33,25,10,i%2?V:P,1.22,'spin',.1,t)}disk(0,0,11,Y);
++ } else if(key==='sun'){
++  oval(0,0,35,35,Y,1.96,'',.13);
++  for(let i=0;i<12;i++){let t=TAU*i/12;line([45*cos(t),45*sin(t),59*cos(t),59*sin(t)],i%2?Y:R,2.2,'spin')}
++ } else if(key==='dna'){
++  for(let d of [-1,1])param(t=>[d*27*sin(t*1.5),t*20-63],106,d<0?C:P,1.71,'helix');
++  for(let i=0;i<=16;i++){let x=27*sin(i*3*PI/16);line([-x,i*7.85-63,x,i*7.85-63],V,1,'helix')}
++ } else if(key==='listen'){
++  for(let j=-7;j<=7;j++){const v=6+28*pow(cos(.61*j),2)*(1-.078*abs(j));line([j*8,-v,j*8,v],abs(j)<3?I:abs(j)<5?C:V,3.3,'bar'+j)}
++ } else if(key==='think'){
++  for(let i=0;i<3;i++){oval(0,0,62,20,[V,C,I][i],1.28,'spin',0,PI*i/3);disk(62*cos(i*PI/3),62*sin(i*PI/3),3.7,W,'spin')}
++  disk(0,0,7,I,'beat');
++ } else if(key==='photo'){
++  box(-53,-29,106,69,12,C,1.92,'',.09);
++  line([-25,-29,-17,-42,17,-42,25,-29],I,1.75);
++  oval(0,5,23,23,V,1.41);oval(0,5,17,17,I,1.3,'beat',.18);disk(37,-16,3,P);
++  arc([-9,3,[-7,-3,-1,-5]],W,1.55);
++ } else if(key==='video'){
++  box(-56,-33,75,66,13,C,1.85,'',.09);
++  line([19,-12,51,-29,51,29,19,12,19,-12],V,1.87,'',.16);
++  line([-28,-14,-5,0,-28,14,-28,-14],I,1.55,'beat',.35);
++ } else if(key==='music'){
++  line([-24,27,-24,-28,40,-43,40,13],I,2.45);
++  line([-24,-12,40,-27],V,2.32);
++  oval(-37,31,14,10,V,1.97,'beat',.43,-.33);oval(27,18,14,10,P,1.97,'beat',.43,-.33);
++ } else if(key==='code'){
++  mirror([-29,-25,[-54,0],[-29,25]],C,2.58);
++  line([14,-45,-14,45],P,2.6);
++ } else if(key==='text'){
++  box(-36,-49,72,98,10,V,1.7,'',.1);
++  for(let i=0;i<4;i++)line([-21,-26+i*16,i===3?4:21,-26+i*16],i===0?I:C,2.08);
++ } else if(key==='site'){
++  box(-57,-40,114,80,10,C,1.93,'',.08);line([-57,-20,57,-20],V,1.41);
++  for(let i=0;i<3;i++)disk(-45+i*9,-30,1.7,[P,Y,G][i]);
++  box(-44,-8,32,34,4,I,1.31,'',.27);
++  for(let i=0;i<3;i++)line([1,-3+i*11,i===2?27:43,-3+i*11],I,1.65);
++ } else if(key==='search'){
++  oval(-10,-10,36,36,C,2,'',.13);line([16,16,46,46],V,3.65);
++  arc([-34,-10,[-31,-29,-13,-34]],I,1.52);
++ } else if(key==='idea'){
++  mirror([0,-50,[-36,-50,-47,-18,-27,6],[-20,13,-16,16,-16,26],[0,26]],Y,1.83,'',.15);
++  line([-13,35,13,35],I,2.03);line([-7,44,7,44],V,2);
++  mirror([-5,25,[-7,0],[-17,-10],[-10,-14],[0,-4]],I,1.22);
++  for(let i=0;i<=6;i++)line([49*cos(i*PI/6),-10-49*sin(i*PI/6),59*cos(i*PI/6),-10-59*sin(i*PI/6)],Y,1.41,'beat');
++ } else if(key==='rocket'){
++  mirror([0,-58,[-28,-38,-25,4,-14,28],[0,28]],I,1.87,'rocket',.13);
++  mirror([-20,-1,[-33,8,-40,18,-37,37],[-14,21]],V,1.69,'rocket',.17);
++  oval(0,-15,10,10,C,1.7,'rocket',.26);
++  arc([-9,34,[0,61],[9,34]],Y,2,'flame',.21);
++ } else if(key==='working'){
++  for(let i=0;i<3;i++)param(t=>[50*cos(t*.257+i*TAU/3),50*sin(t*.257+i*TAU/3)],45,[C,V,P][i],2.35,'spin');
++  for(let j=-1;j<2;j++)disk(j*15,0,3.3,I,'beat');
++ } else if(['done','stop','error','confirm'].includes(key)){
++  const h=key==='done'?G:key==='error'?R:key==='confirm'?Y:V;
++  oval(0,0,50,50,h,1.42,'',.095);
++  if(key==='done')line([-30,-1,-9,19,31,-22],G,3.35);
++  if(key==='error'){line([0,-25,0,6],R,3.5);disk(0,22,3.6,Y)}
++  if(key==='stop'){for(let x of [-12,12])line([x,-19,x,19],V,4)}
++  if(key==='confirm'){arc([-16,-13,[-13,-35,19,-35,17,-14],[16,-3,0,-3,0,9]],Y,2.82);disk(0,25,3,Y)}
++ } else if(['point','up','down','left','right'].includes(key)){
++  line([-50,0,53,0,20,-32],I,2.8,'arrow');line([53,0,20,32],C,2.8,'arrow');
++  line([-38,-13,-23,0,-38,13],V,1.6,'arrow');
++ }
++ // Allocate arc-length weighted samples; the same particle IDs move between all forms.
++ const segments=[];let total=0;
++ for(const item of lines){
++  const p=item.p;
++  for(let j=2;j<p.length;j+=2){
++    let u=p[j]-p[j-2],v=p[j+1]-p[j-1];total+=sqrt(u*u+v*v)*item.w;segments.push({item,j,total});
++  }
++ }
++ const dots=[];
++ if(total)for(let i=0;i<n;i++){
++  const k=seed()*total;let l=0,h=segments.length-1;
++  while(l<h){const a=(l+h)>>1;if(segments[a].total<k)l=a+1;else h=a}
++  const {item:{p,w,c,b,z,fill},j}=segments[l],v=seed(),halo=seed()<.32;
++  const r=(seed()+seed()-1)*(halo?7:1.28)*sqrt(w);
++  let x=mix(p[j-2],p[j],v)+r,y=mix(p[j-1],p[j+1],v)+(seed()+seed()-1)*(halo?7:1.36)*sqrt(w);
++  const inward=fill&&seed()<.19&&!b;
++  if(inward){const q=sqrt(seed());x*=q;y*=q}
++  const depth=10*(1-(x*x+y*y)/5100)+z+(seed()-.5)*(halo?12:5);
++  dots.push({x,y,z:depth,c:i%8===0?(x>0?V:C):c,b,alpha:inward?.25:halo?.47:.87})
++ }
++ return {key,lines,dots};
++}
++
++function motion(key,t,level,angle){
++ const face=portraits.includes(key)||['face','cat','owl','fox','panda','bunny','whale'].includes(key);
++ const blinking=face&& !['smile','joy','sleep','love'].includes(key);
++ const eye=blinking?1-.94*exp(-((((t+.28)%3.92-3.53)/.071)**2)):1;
++ const close=.12;
++ const ey=key==='face'?-14:key==='bunny'?12:key==='whale'?-2:1;
++ const yaw=(face?.095:.15)*sin(.98*t),pitch=.05*cos(.87*t);
++ const tilt=key==='rocket'?-0.01+.51:face?.049*sin(.79*t):.04*sin(.76*t);
++ const cy=cos(yaw),sy=sin(yaw),sp=sin(pitch),cp=cos(pitch),ct=cos(tilt),st=sin(tilt);
++ const beat=1+.045*sin(t*3.1)+level*.12;
++ const move=sin(t*1.52)*1.76,wing=.84+.16*cos(t*6.4);
++ const spin=key==='working'?t*2.15:key==='think'?t*.92:t*.23;
++ const ang={up:-PI/2,right:0,left:PI,down:PI/2,point:angle}[key]??0;
++ const sr=sin(spin),cr=cos(spin),ca=cos(ang),sa=sin(ang);
++ const image=key==='picture';
++ return function transform(x,y,z,b){
++  switch(b){
++   case 'eL':case 'eR':y=ey+(y-ey)*(b==='eR'&&key==='wink'?close:eye);x+=sin(1.43*t)*1.06;y-=level*1.2;break;
++   case 'm': y+=(key==='face'?level*1.8:0);break;
++   case 'mouth':y+=max(0,y-16)*level*1.35;break;
++   case 'antenna':x+=sin(t*3.2)*(y+34)*.084;break;
++   case 'wing':z+=abs(x)*sqrt(max(0,1-wing*wing))*.73;x*=wing;break;
++   case 'float':y+=sin(t*2.4)*3.2;break;
++   case 'beat':x*=beat;y*=beat;break;
++   case 'flame':y=34+(y-34)*(.87+.25*cos(t*19));break;
++   case 'spin':{const q=x*cr-y*sr;y=x*sr+y*cr;x=q;break}
++   case 'arrow':{x+=4*sin(t*3);const q=x*ca-y*sa;y=x*sa+y*ca;x=q;break}
++   case 'helix':z=23*cos(y*.074+t);x=x*cos(t*.9)+y*.3;break;
++   case 'galaxy':{let a=t*.49,xx=x*cos(a)-y*sin(a),yy=x*sin(a)+y*cos(a);z=yy*.78;y=yy*.46-xx*.25;x=xx;break}
++   case 'ring':y+=x*.13*sin(t*.71);break;
++   default: if(b&&b.slice(0,3)==='bar'){const i=+b.slice(3);y*=.12+level*(1.08+.28*cos(i*.8))}
++  }
++  if(image)return [x,y,z];
++  const u=x*cy+z*sy, zz=z*cy-x*sy, v=y*cp-zz*sp, depth=y*sp+zz*cp;
++  const scale=345/(345-depth)*((key==='face'||key==='bunny'||key==='whale'||key==='butterfly')?.99:1.04);
++  return [(u*ct-v*st)*scale,(u*st+v*ct)*scale+move,depth];
++ }
++}
++function drawLines(g,form,tr,alpha,level){
++ g.save();g.lineJoin='round';g.lineCap='round';
++ for(const {p,c,w,b,fill,z} of form.lines){
++  const q=[];for(let i=0;i<p.length;i+=2){const [x,y]=tr(p[i],p[i+1],z+10*(1-(p[i]*p[i]+p[i+1]*p[i+1])/5100),b);q.push(x,y)}
++  path(g,q);g.strokeStyle=hues[c];g.fillStyle=hues[c];
++  if(fill){g.globalAlpha=clamp(fill*alpha);g.fill()}
++  for(const [width,opacity] of [[5.9,.033],[2.65,.092],[.82,.48],[.33,.75]]){
++   g.lineWidth=w*width;g.globalAlpha=alpha*opacity;g.stroke();
++  }
++ }
++ if(form.key==='robot'||portraits.includes(form.key)){
++  const [u,v]=tr(0,-57,5,'antenna');flare(g,u,v,14+level*8,hues[P],alpha);
++  for(const d of [-1,1]){const [x,y]=tr(d*21,1,11,d<0?'eL':'eR');light(g,x,y,18,16,form.key==='love'?hues[P]:hues[C],.34*alpha)}
++ }
++ if(form.key==='think'||form.key==='galaxy')flare(g,0,0,27,'#58eeff',alpha);
++ g.restore();
++}
++export class Prism {
++ constructor(canvas,{lite=false,density=1}={}){
++  this.canvas=canvas;this.g=canvas.getContext('2d',{alpha:true});
++  if(!this.g)throw new Error('Canvas 2D недоступен');
++  this.lite=lite;this.n=Math.round((lite?1360:3200)*clamp(density,.5,1.5));
++  this.sprites=hues.map((_,i)=>sprite(i));
++  this.key='idle';this.t=0;this.level=0;this.angle=PI*.5;this.blend=1;this.originIdle=1;this.idle=1;
++  this.art={key:'idle',dots:[],lines:[]};
++  this.coords=new Float32Array(this.n*4);this.prev=new Float32Array(this.n*4);
++  this.palette=new Uint8Array(this.n);this.oldColor=new Uint8Array(this.n);
++  this.timing=1;this.hasFrame=false;this.size=0;
++  const rand=random(721);this.star=[];
++  for(let i=0;i<this.n;i++){
++   const k=rand()*TAU,r=93*sqrt(rand()),curl=rand()<.72;
++   this.star.push({x:r*cos(k),y:r*sin(k),z:(rand()-.5)*95,v:rand(),phase:rand()*TAU,
++    spd:(.038+rand()*.068)*(i%3?-1:1),rad:.79+rand()**3*1.18,b:i%5,side:(rand()+rand()-1)*(curl?1.66:3.3),curl,wx:(rand()*2-1),wy:(rand()*2-1),lag:rand()*.27});
++  }
++ }
++ resize(px){
++  px=clamp(Math.round(px)||360,96,this.lite?680:1250);
++  if(this.size===px)return;
++  this.size=this.canvas.width=this.canvas.height=px;this.r=px*.407;this.shell=glass(min(px,760),min(px,760)*.407);
++ }
++ set(key,{instant=false,duration,angle}={}){
++  if(Number.isFinite(angle))this.angle=angle;
++  if(!Object.hasOwn(FORMS,key)||key==='picture'&&!this.photo)return false;
++  if(key===this.key&&key!=='picture'){if(instant)this.blend=1;return true}
++  if(!instant&&this.art.lines.length&&this.blend>.42){
++   this.echo={lines:this.art.lines,key:this.key,strength:smooth((this.blend-.42)/.55),angle:this.angle};
++  }else if(instant||this.blend>.4)this.echo=null;
++  else if(this.echo)this.echo.strength*=1-smooth(this.blend/.4);
++  this.key=key;this.originIdle=this.idle;this.prev.set(this.coords);this.oldColor.set(this.palette);
++  this.art=key==='picture'?this.photo:form(key,this.n);
++  this.blend=(instant||!this.hasFrame)?1:0;
++  this.timing=clamp(duration??(key==='idle'?1.16:.97),.12,3);
++  return true;
++ }
++ // Only sample a local decoded image. No storage, upload or request.
++ setImage(image,opts={}){
++  const sz=132,s=surface(sz),g=s.getContext('2d',{willReadFrequently:true});
++  const w=image.naturalWidth||image.width,h=image.naturalHeight||image.height;
++  if(!(w>0&&h>0))return false;
++  const k=sz/min(w,h);g.drawImage(image,(sz-w*k)/2,(sz-h*k)/2,w*k,h*k);
++  const a=g.getImageData(0,0,sz,sz).data,dots=[],rnd=random(89);let count=0;
++  while(dots.length<this.n&&count++<this.n*36){
++   const i=rnd()*sz|0,j=rnd()*sz|0,p=4*(i+j*sz),x=i-66,y=j-66;
++   if(x*x+y*y>4230||a[p+3]<45)continue;
++   const v=(.25*a[p]+.65*a[p+1]+.1*a[p+2])/255;
++   if(rnd()>v*.84+.16)continue;
++   const c=v>.8?W:a[p]>a[p+2]*1.3?P:a[p+2]>a[p+1]*1.28?V:v>.48?I:C;
++   dots.push({x:x*1.19,y:y*1.19,z:v*11,b:'',alpha:.12+v*.85,c});
++  }
++  if(dots.length<10)return false;
++  const used=dots.length;while(dots.length<this.n)dots.push(dots[dots.length%used]);
++  this.photo={key:'picture',lines:[],dots};
++  return this.set('picture',opts)
++ }
++ clearImage(){if(this.key==='picture')this.set('idle');this.photo=undefined}
++ frame(dt=0,input=0){
++  if(!this.size)this.resize(this.canvas.width);
++  dt=Number.isFinite(dt)?clamp(dt,0,.1):0;this.t+=dt;
++  const t=this.t,level=this.level=mix(this.level,clamp(Number(input)||0),1-exp(-dt*13));
++  this.blend=min(1,this.blend+dt/this.timing);
++  const phase=this.blend,alpha=smooth(phase),idle=this.idle=mix(this.originIdle,this.key==='idle'?1:0,alpha);
++  const {g,r,size}=this;
++  g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,size,size);
++  g.save();g.translate(size/2,size/2);
++  const breath=1+.007*sin(t*1.61)+.012*level;
++  g.scale(breath,breath);
++  g.drawImage(this.shell.back,-size/2,-size/2,size,size);g.scale(r/100,r/100);g.globalCompositeOperation='lighter';
++  const technical=this.technical||this.key;
++  const aura=({done:'#f5c96b',success:'#f5c96b',error:'#ff5664',confirm:'#ffbb4b',love:'#56d8c4',heart:'#56d8c4',listen:level>.17?'#367eff':'#80dfff',listening:level>.17?'#367eff':'#80dfff',talk:'#ff8a42',speaking:'#ff8a42',think:'#9564f4',thinking:'#9564f4',processing:'#9564f4',idle:'#b9d7ff'})[technical]||'#546eff';
++  light(g,-15,-40,122,105,aura,.082+.085*level);
++  for(let i=0;i<4;i++){const a=i*PI/2+t*.25+.62;light(g,98*cos(a),98*sin(a),26,5,i%2?'#7ea8ff':aura,.43+.15*level,a+PI/2)}
++  g.save();g.beginPath();g.arc(0,0,99.77,0,TAU);g.clip();
++  const k=fields(t,level),tr=motion(this.key,t,level,this.angle);
++  if(idle>.015)ribbons(g,k,t,idle**1.67,level,this.lite);
++  if(idle<.985){
++   const h=1-idle;
++   light(g,0,0,101,101,aura,.14*h+.2*level);
++   light(g,0,12,86,80,aura,h*(.12+level*.24));
++   for(let j=0;j<this.n;j+=6){
++    const s=this.star[j],x=s.x+3*cos(s.phase+t*.44),y=s.y+3*sin(s.phase+t*.5);
++    const d=s.rad*2.5;g.globalAlpha=h*(.25+.22*sin(t*1.7+s.phase));g.drawImage(this.sprites[j%3+1],x-d/2,y-d/2,d,d);
++   }
++  }
++  if(this.echo){
++   if(phase<.4)drawLines(g,this.echo,motion(this.echo.key,t,level,this.echo.angle),this.echo.strength*(1-smooth(phase/.4)),level);
++   else this.echo=null;
++  }
++  if(this.art.lines.length&&phase>.42)drawLines(g,this.art,tr,smooth((phase-.42)/.55),level);
++  const flying=phase<1,fade=sin(PI*phase);
++  for(let i=0;i<this.n;i++){
++   const s=this.star[i],j=i*4;
++   let x,y,z,c,a;
++   if(this.key==='idle'){
++    if(s.curl){
++     const u=(s.v+t*s.spd%1+1)%1;
++     const q=cubic(k[s.b],u,s.side,t,s.b);
++     x=q[0]+s.wx*(.97+3*abs(s.side));y=q[1]+s.wy*(.95+3*abs(s.side));z=q[2];
++     a=(.28+.58*sin(u*PI))*min(1,sin(u*PI)*11);
++     c=[C,V,I,V,B][s.b];if(i%6===0)c=L;
++    }else{
++     const u=t*s.spd*.67;x=s.x*cos(u)-s.y*sin(u);y=s.x*sin(u)+s.y*cos(u);z=s.z;a=.52;c=i%4;
++    }
++   }else{
++    const p=this.art.dots[i],q=tr(p.x,p.y,p.z,p.b);
++    x=q[0];y=q[1];z=q[2];c=p.c;a=p.alpha;
++   }
++   if(flying){
++    const f=smooth((phase-s.lag)/.73),u=sin(f*PI);
++    const xx=mix(this.prev[j],x,f),yy=mix(this.prev[j+1],y,f),spin=u*(.44+.48*s.wx);
++    x=xx*cos(spin)-yy*sin(spin)+u*21*s.wx;
++    y=xx*sin(spin)+yy*cos(spin)+u*21*s.wy;
++    z=mix(this.prev[j+2],z,f)+u*35*sin(s.phase);
++    a=mix(this.prev[j+3],a,f);if(f<s.v)c=this.oldColor[i];
++   }
++   this.coords[j]=x;this.coords[j+1]=y;this.coords[j+2]=z;this.coords[j+3]=a;this.palette[i]=c;
++   let sizeDot=s.rad*(2.14+.006*z+.46*fade+.22*level);
++   if(this.key==='picture')sizeDot*=1+.85*alpha;
++   const shining=.67+.31*sin(s.phase+t*(1.5+s.v*2));
++   g.globalAlpha=clamp(a*shining*(this.lite?1.12:.9));
++   g.drawImage(this.sprites[c],x-sizeDot/2,y-sizeDot/2,sizeDot,sizeDot);
++   if(i%71===0&&shining>.93)flare(g,x,y,4.2,hues[c],(shining-.93)*13*a);
++  }
++  g.restore();g.restore();
++  g.globalAlpha=1;g.save();g.globalAlpha=.7+.3*idle;g.translate(size/2,size/2);g.scale(breath,breath);g.drawImage(this.shell.front,-size/2,-size/2,size,size);
++  g.scale(r/100,r/100);g.globalCompositeOperation='lighter';
++  for(let i=0;i<3;i++){const a=2.09*i-.93+t*.21+.095*sin(t+i);flare(g,98.8*cos(a),98.8*sin(a),i?9:14,i===2?'#b9a7ff':'#8de6ff',.88,a+PI/2)}
++  g.restore();this.hasFrame=true;
++ }
++}
++
++
++// Deliberately narrow grammar. Task descriptions must stay on the normal task route.
++const direct=[
++ ['idle',/^(?:вернись|верни (?:сферу|шар)|вернись (?:в (?:шар|сферу)|к (?:сфере|шару))|стань собой|исходный вид|обычный вид)$/],
++ ['smile',/^(?:улыбнись|улыбайся|улыбнись мне)$/],
++ ['joy',/^(?:рассмейся|посмейся|смейся|хохочи|обрадуйся)$/],
++ ['wow',/^(?:удивись|удивляйся)$/],['sad',/^(?:погрусти|загрусти|грусти)$/],
++ ['sleep',/^(?:усни|спи|засыпай|засни|отдохни)$/],['wink',/^(?:подмигни(?: мне)?|моргни)$/],
++ ['love',/^(?:влюбись|покажи любовь)$/],
++ ['heart',/^(?:спасибо|благодарю)(?: тебя)?(?: атом)?$/],
++ ['up',/^(?:укажи|покажи) (?:стрелкой )?вверх$/],
++ ['left',/^(?:укажи|покажи) (?:стрелкой )?(?:влево|налево)$/],
++ ['right',/^(?:укажи|покажи) (?:стрелкой )?(?:вправо|направо)$/],
++ ['down',/^(?:укажи|покажи) (?:стрелкой )?вниз$/],
++];
++const nouns=[
++ ['idle',/^(?:шар|шаром|сфера|сферой|сферу|атомом|стеклянный шар|стеклянную сферу)$/],
++ ['robot',/^(?:робот(?:а|ом)?|роботик(?:а|ом)?)$/],['face',/^(?:лицо|лицом|человеком|человеческое лицо)$/],
++ ['cat',/^(?:кот(?:а|ом)?|котик(?:а|ом)?|кошк(?:у|ой|а)|котен(?:ок|ка|ком))$/],
++ ['fox',/^лис(?:а|ой|у|ичка|ичкой|ичку)$/],['owl',/^(?:сов(?:а|у|ой)|совушк(?:а|у|ой))$/],
++ ['bunny',/^(?:заяц|зай(?:ца|цем|чик|чиком|чика)|кролик(?:а|ом)?)$/],
++ ['panda',/^панд(?:а|ой|у)$/],['whale',/^кит(?:ом|а)?$/],['butterfly',/^бабочк(?:а|ой|у)$/],
++ ['heart',/^(?:серд(?:це|цем|ечко|ечком))$/],['star',/^звезд(?:а|ой|у|очку)$/],['sun',/^солнц(?:е|ем)$/],
++ ['planet',/^(?:сатурн(?:ом)?|планет(?:а|ой|у))$/],['galaxy',/^галактик(?:а|у|ой)$/],
++ ['infinity',/^(?:знак )?бесконечност(?:ь|и|ью)$/],['flower',/^цвет(?:ок|ком)$/],
++ ['dna',/^днк$/],['think',/^(?:атом с орбитами|орбиты)$/],
++ ['photo',/^(?:фотоаппарат(?:ом)?|камер(?:у|ой|а))$/],['video',/^видеокамер(?:у|ой|а)$/],
++ ['music',/^(?:нот(?:у|а|ой|ы)|музыкальную ноту)$/],['search',/^луп(?:у|ой|а)$/],
++ ['idea',/^лампочк(?:у|ой|а)$/],['rocket',/^ракет(?:а|у|ой)$/],
++ ['smile',/^улыбк(?:а|у)$/],['sad',/^грусть$/],['wow',/^удивление$/],['love',/^влюбленность$/],
++ ['listen',/^(?:звуковую волну|эквалайзер)$/],['code',/^значок кода$/],['site',/^значок сайта$/],
++ ['text',/^значок текста$/],['point',/^стрелк(?:у|ой|а)$/]
++];
++function clean(text){return String(text??'').toLowerCase().replace(/ё/g,'е').replace(/[,!.?…«»]/g,' ').replace(/\s+/g,' ').trim().replace(/^атом /,'').replace(/^(?:а )?теперь /,'').replace(/^пожалуйста /,'').replace(/ пожалуйста$/,'')}
++export function prismCommand(text,loose=false){
++ const q=clean(text);if(!q||q.length>76)return null;
++ for(const [key,re] of direct)if(re.test(q))return key;
++ const m=q.match(/^(?:стань|сделайся|превратись (?:в|во)|покажи(?: мне)?|будь|изобрази|прими форму) (.+)$/);
++ if(m||loose){const requested=m?.[1]??q;for(const [key,re] of nouns)if(re.test(requested))return key}
++ if(loose)for(const [key,label] of Object.entries(FORMS))if(key!=='picture'&&clean(label)===q)return key;
++ return null;
++}
++export function statusForm(state='idle',phase='',answer='',kind=''){
++ const important={photo:'photo',quote:'confirm',wait:({image:'photo',video:'video',music:'music',tts:'listen',text:'text',site:'site',code:'code'})[kind]||'working',result:'done',error:'error'}[phase]||
++  {quoting:'think',confirm:'confirm',sending:'think',error:'error'}[answer];
++ if(important)return important;
++ const status=String(state).toLowerCase();
++ if(status==='executing'||status==='working')return ({image:'photo',video:'video',site:'site',music:'music',tts:'listen',text:'text',code:'code'})[kind]||'working';
++ return ({idle:'idle',listening:'listen',speaking:'talk',transcribing:'think',thinking:'think',processing:'think',success:'done',interrupted:'stop',error:'error'})[status]||'idle';
++}
++export function angleTo(origin,destination){
++ const a=origin.getBoundingClientRect(),b=destination.getBoundingClientRect();
++ return Math.atan2(b.top+(b.height-a.height)/2-a.top,b.left+(b.width-a.width)/2-a.left)
++}
++/** Browser host. One loop per canvas, no RAF when hidden, frozen or offscreen. */
++export function mountPrism(canvas,settings={}){
++ const mq=window.matchMedia('(prefers-reduced-motion: reduce)');
++ const lite=settings.lite??(window.matchMedia('(max-width: 720px)').matches||navigator.hardwareConcurrency<=4);
++ const player=new Prism(canvas,{lite,density:settings.density});
++ let raf=0,dead=false,visible=true,last=0,frozen=false,rate=1,level=0,slow=0;
++ const calm=()=>frozen||mq.matches;
++ function enabled(){return !dead&&visible&&!document.hidden}
++ function cancel(){cancelAnimationFrame(raf);raf=0;last=0}
++ function draw(now){
++   raf=0;if(!enabled()||calm())return;
++   const gap=last?now-last:16.67,limit=lite?1000/30-1:1000/60-1;
++   if(!last||gap>=limit){
++     last=now;let amp=settings.getLevel?.()??level;
++     const dt=min(.08,gap/1000);
++     player.frame(dt*rate,amp);
++     if(gap>58&&gap<180)slow++;else slow=max(0,slow-.2);
++     if(slow>14&&player.n>1200&&player.blend>=1&&player.key!=='picture'){
++       slow=0;player.lite=true;player.n=Math.floor(player.n*.73);
++     }
++   }
++   if(enabled()&&!calm())raf=requestAnimationFrame(draw);
++ }
++ function wake(){
++   cancel();if(!enabled())return;
++   if(calm()){player.blend=1;player.frame(0,0)}
++   else raf=requestAnimationFrame(draw)
++ }
++ function resize(){
++   const w=canvas.getBoundingClientRect().width||canvas.clientWidth;
++   if(!w||dead)return;
++   const size=Math.round(Math.max(144,w*min(2.4,window.devicePixelRatio||1)));
++   player.resize(size);if(calm())player.blend=1;player.frame(0,level);wake();
++ }
++ function watch(){wake()}
++ let ro,io;
++ if(typeof ResizeObserver!=='undefined'){ro=new ResizeObserver(resize);ro.observe(canvas)}
++ else window.addEventListener('resize',resize);
++ if(typeof IntersectionObserver!=='undefined'){
++  io=new IntersectionObserver(entries=>{visible=!!entries[entries.length-1]?.isIntersecting;wake()});io.observe(canvas);
++ }
++ document.addEventListener('visibilitychange',watch);mq.addEventListener?.('change',watch);resize();
++ return {
++  set(key,opts={}){
++   if(dead)return false;
++   const ok=player.set(key,{...opts,instant:calm()||opts.instant});
++   if(calm()&&enabled())player.frame(0,0);
++   return ok;
++  },
++  state(value){player.technical=value==='idle'?'':value},
++  level(n){level=clamp(Number(n)||0)},
++  speed(n){rate=clamp(Number(n)||1,.25,2.5)},
++  freeze(value){if(frozen!==!!value){frozen=!!value;wake()}},
++  image(image){const ok=player.setImage(image,{instant:calm()});if(calm())player.frame(0,0);return ok},
++  forget(){player.clearImage();if(calm())wake()},
++  pointTo(target){return this.set('point',{angle:angleTo(canvas,target)})},
++  resize,
++  destroy(){if(dead)return;dead=true;cancel();ro?.disconnect();io?.disconnect();window.removeEventListener('resize',resize);
++    document.removeEventListener('visibilitychange',watch);mq.removeEventListener?.('change',watch);
++    player.photo=undefined;player.art={key:'idle',dots:[],lines:[]};player.shell=null;player.sprites=[];}
++ };
++}
+diff --git a/src/atom/sphere/renderer.ts b/src/atom/sphere/renderer.ts
+deleted file mode 100644
+index de93de9..0000000
+--- a/src/atom/sphere/renderer.ts
++++ /dev/null
+@@ -1,200 +0,0 @@
+-import type { LivingState } from "@/atom/living/engine";
+-import { rng } from "@/atom/living/shapes";
+-import { SEQUENCE, buildFigures, type Figure, type SphereShape } from "./shapes";
+-
+-export type SphereInput = { state: LivingState; level: number; speed: number; frozen: boolean; hold: SphereShape | null };
+-/** Ритм образца: фигура держится около 4 секунд и около 2 секунд перетекает в следующую. */
+-export const HOLD_S = 3.9, MORPH_S = 2.1;
+-
+-/** Яркость точки от квадрата расстояния до центра: цвет и белая сердцевина. */
+-const LUT = 64, GLOW = new Float32Array(LUT + 1), CORE = new Float32Array(LUT + 1);
+-for (let i = 0; i < LUT; i++) {
+-  const d = Math.sqrt(i / LUT), c = Math.max(0, 1 - d / 0.45), core = c * c * (3 - 2 * c);
+-  GLOW[i] = ((1 - d) * (1 - d) * 0.6 + core * 0.95) * 255;
+-  CORE[i] = core * 0.34 * 255;
+-}
+-
+-/** Наклон, поворот и крен фигуры. t — секунды с её появления. */
+-function pose(s: SphereShape, t: number): [number, number, number] {
+-  const sway = Math.sin(t * 0.5);
+-  if (s === "brain") return [0.05, 0.3 * Math.sin(t * 0.32), 0];
+-  if (s === "face") return [0.02, 0.12 * sway, 0];
+-  if (s === "robot") return [0.03, 0.1 + 0.12 * sway, 0];
+-  if (s === "galaxy") return [0.06 + 0.055 * Math.min(8, t) + 0.1 * Math.max(0, Math.sin((t - 8) * 0.2)), t * 0.35, 0.2];
+-  if (s === "star") return [0.45 * Math.sin(t * 0.4 + 0.6), 0.45 * Math.cos(t * 0.4), -0.05 * t];
+-  return [0.06 * sway, 0.55 * Math.sin(t * 0.36), 0];
+-}
+-const TINT: Partial<Record<LivingState, [number, number, number, number]>> = {
+-  listening: [0.25, 0.85, 1, 0.3], speaking: [1, 0.72, 0.9, 0.16], error: [1, 0.42, 0.32, 0.5], success: [0.4, 1, 0.75, 0.35],
+-};
+-
+-/** Рисует точки в буфер пикселей обычного canvas: WebGL не нужен. Вне экрана и в фоне кадры не считаются. */
+-export class SphereRenderer {
+-  private ctx: CanvasRenderingContext2D;
+-  private img: ImageData | null = null;
+-  private seed: Float32Array;
+-  private n: number;
+-  private drawN: number;
+-  private slow = 0;
+-  private figures: Record<SphereShape, Figure> | null = null;
+-  private from: Figure | null = null;
+-  private to: Figure | null = null;
+-  private shape: SphereShape = "brain";
+-  private k = 1;
+-  private age = 0;
+-  private t = 0;
+-  private last = 0;
+-  private raf = 0;
+-  private rot: [number, number, number] = [0, 0, 0];
+-  private tint: [number, number, number, number] = [1, 1, 1, 0];
+-  private lvl = 0;
+-  private mouth = 0;
+-  private visible = true;
+-  private dead = false;
+-  private io?: IntersectionObserver;
+-  private wake = () => {
+-    cancelAnimationFrame(this.raf);
+-    this.last = 0;
+-    if (this.dead || !this.figures) return;
+-    if (this.input.frozen) this.draw(0);
+-    else if (this.visible && !document.hidden) this.raf = requestAnimationFrame(this.loop);
+-  };
+-  private loop = (now: number) => {
+-    this.raf = requestAnimationFrame(this.loop);
+-    const dt = this.last ? (now - this.last) / 1000 : 0.033;
+-    if (dt < 0.03) return;
+-    this.last = now;
+-    this.draw(Math.min(0.1, dt));
+-  };
+-
+-  constructor(private canvas: HTMLCanvasElement, private input: SphereInput, private onReady: () => void) {
+-    const ctx = canvas.getContext("2d", { alpha: false });
+-    if (!ctx) throw new Error("Canvas недоступен");
+-    this.ctx = ctx;
+-    this.n = this.drawN = (navigator.hardwareConcurrency || 4) >= 8 ? 8500 : 6000;
+-    const r = rng(9);
+-    this.seed = new Float32Array(this.n * 2).map(() => r());
+-    document.addEventListener("visibilitychange", this.wake);
+-    if ("IntersectionObserver" in window) {
+-      this.io = new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; this.wake(); });
+-      this.io.observe(canvas);
+-    }
+-    void buildFigures(this.n).then((f) => {
+-      if (this.dead) return;
+-      this.figures = f;
+-      this.shape = this.wanted() || "brain";
+-      this.from = this.to = f[this.shape];
+-      this.wake();
+-      this.onReady();
+-    });
+-  }
+-
+-  /** Во время ответа АТОМ показывает лицо и двигает губами. */
+-  private wanted() { return this.input.state === "speaking" ? "face" as const : this.input.hold; }
+-
+-  private go(next: SphereShape) {
+-    const k = this.eased(), blend = (a: Float32Array, b: Float32Array) => a.map((v, i) => v + (b[i] - v) * k);
+-    this.from = k >= 1 ? this.to : { pos: blend(this.from!.pos, this.to!.pos), col: blend(this.from!.col, this.to!.col) };
+-    this.to = this.figures![next];
+-    this.shape = next;
+-    this.age = 0;
+-    this.k = this.input.frozen ? 1 : 0;
+-  }
+-  private eased() { return this.k * this.k * (3 - 2 * this.k); }
+-
+-  setInput(input: SphereInput) {
+-    const frozen = this.input.frozen;
+-    this.input = input;
+-    if (frozen !== input.frozen || input.frozen) this.wake();
+-  }
+-
+-  resize(css: number) {
+-    const px = Math.min(1000, Math.round(css * Math.min(css < 320 ? 3 : 2, Math.max(1, window.devicePixelRatio || 1))));
+-    if (!px || px === this.img?.width) return;
+-    this.canvas.width = this.canvas.height = px;
+-    this.img = this.ctx.createImageData(px, px);
+-    if (this.figures) this.draw(0);
+-  }
+-
+-  private draw(dt: number) {
+-    const { state, level, speed, frozen } = this.input;
+-    const step = dt * Math.min(2.5, Math.max(0.25, speed || 1));
+-    this.t += step;
+-    this.age += step * (state === "thinking" || state === "executing" ? 1.7 : 1);
+-    this.k = Math.min(1, this.k + step / MORPH_S);
+-    const wanted = this.wanted();
+-    if (wanted) { if (wanted !== this.shape) this.go(wanted); }
+-    else if (!frozen && this.k >= 1 && this.age > HOLD_S + MORPH_S) this.go(SEQUENCE[(SEQUENCE.indexOf(this.shape) + 1) % SEQUENCE.length]);
+-    const near = (rate: number) => (frozen ? 1 : 1 - Math.exp(-dt * rate));
+-    const voice = state === "listening" || state === "speaking" ? Math.min(1, Math.max(0, level)) : 0;
+-    this.lvl += (voice - this.lvl) * near(12);
+-    const talk = state === "speaking" ? Math.max(this.lvl, 0.28 + 0.28 * Math.sin(this.t * 11) * Math.sin(this.t * 4.3)) : 0;
+-    this.mouth += (talk - this.mouth) * near(16);
+-    const p = pose(this.shape, this.age), c = TINT[state] || [this.tint[0], this.tint[1], this.tint[2], 0];
+-    for (let i = 0; i < 3; i++) this.rot[i] += Math.atan2(Math.sin(p[i] - this.rot[i]), Math.cos(p[i] - this.rot[i])) * near(3);
+-    for (let i = 0; i < 4; i++) this.tint[i] += (c[i] - this.tint[i]) * near(4);
+-    const began = performance.now();
+-    this.paint();
+-    // Слабое устройство: меньше точек вместо рывков.
+-    if (dt && performance.now() - began > 18) { if (++this.slow > 12 && this.drawN > 2600) { this.drawN = Math.round(this.drawN * 0.85); this.slow = 0; } }
+-    else this.slow = Math.max(0, this.slow - 1);
+-  }
+-
+-  private paint() {
+-    if (!this.img) return;
+-    const px = this.img.width, d = this.img.data, half = px / 2, t = this.t, k = this.eased(), m = Math.sin(this.k * Math.PI);
+-    new Uint32Array(d.buffer).fill(0xff000000);
+-    const A = this.from!.pos, B = this.to!.pos, CA = this.from!.col, CB = this.to!.col, seed = this.seed;
+-    const cy = Math.cos(this.rot[1]), sy = Math.sin(this.rot[1]), cx = Math.cos(this.rot[0]), sx = Math.sin(this.rot[0]), cz = Math.cos(this.rot[2]), sz = Math.sin(this.rot[2]);
+-    const grow = 1 + 0.012 * Math.sin(t * 1.1) + 0.07 * this.lvl, [tr, tg, tb, tk] = this.tint;
+-    // Меньше точек — каждая чуть ярче, чтобы фигура не бледнела. Шаг перемешивает контуры и тело.
+-    const gain = Math.min(1.35, Math.sqrt(8500 / this.drawN));
+-    for (let q = 0; q < this.drawN; q++) {
+-      const i = this.drawN === this.n ? q : (q * 7919) % this.n;
+-      const a = i * 4, c = i * 3, s1 = seed[i * 2], s2 = seed[i * 2 + 1];
+-      let x = A[a] + (B[a] - A[a]) * k, y = A[a + 1] + (B[a + 1] - A[a + 1]) * k, z = A[a + 2] + (B[a + 2] - A[a + 2]) * k;
+-      if (m > 0.001) {
+-        const w = m * (s1 - 0.5) * 1.5, cw = Math.cos(w), sw = Math.sin(w), X = x * cw - z * sw;
+-        z = x * sw + z * cw;
+-        x = X + m * 0.1 * Math.sin(s2 * 41 + t);
+-        y += m * 0.1 * Math.sin(s1 * 57 + t * 1.3);
+-        z += m * 0.1 * Math.cos(s2 * 73 + t);
+-      }
+-      x += 0.005 * Math.sin(t * 0.9 + s2 * 50);
+-      y += 0.005 * Math.cos(t * 0.8 + s1 * 60) + (A[a + 3] + (B[a + 3] - A[a + 3]) * k) * this.mouth * 0.11 * (1 - m);
+-      let X = x * cy + z * sy;
+-      const Z1 = z * cy - x * sy;
+-      let Y = y * cx - Z1 * sx;
+-      const Z = (y * sx + Z1 * cx) * grow;
+-      const X2 = X * cz - Y * sz;
+-      Y = (X * sz + Y * cz) * grow;
+-      X = X2 * grow;
+-      const w = 3.6 / (3.6 - Z), big = s1 > 0.988;
+-      const u = half + X * w * half, v = half - Y * w * half, r = Math.max(0.95, px * (0.0036 + 0.0032 * s2 + (big ? 0.011 : 0)) * w);
+-      const lum = (0.34 + 0.66 * Math.min(1, Math.max(0, Z * 0.5 + 0.5))) * (0.72 + 0.28 * Math.sin(t * (1 + s2 * 2) + s1 * 90)) * gain;
+-      const white = big ? 0.35 : 0;
+-      let cr = CA[c] + (CB[c] - CA[c]) * k, cg = CA[c + 1] + (CB[c + 1] - CA[c + 1]) * k, cb = CA[c + 2] + (CB[c + 2] - CA[c + 2]) * k;
+-      cr += (tr - cr) * tk; cg += (tg - cg) * tk; cb += (tb - cb) * tk;
+-      const hot = cg * lum;
+-      cr = (cr + (1 - cr) * white) * lum; cg = (cg + (1 - cg) * white) * lum; cb = (cb + (1 - cb) * white) * lum;
+-      const x0 = Math.max(0, Math.ceil(u - r)), x1 = Math.min(px - 1, Math.floor(u + r)), y0 = Math.max(0, Math.ceil(v - r)), y1 = Math.min(px - 1, Math.floor(v + r)), inv = LUT / (r * r);
+-      for (let py = y0; py <= y1; py++) {
+-        const dy = (py - v) * (py - v);
+-        for (let qx = x0, o = (py * px + x0) * 4; qx <= x1; qx++, o += 4) {
+-          const e = ((qx - u) * (qx - u) + dy) * inv;
+-          if (e >= LUT) continue;
+-          const g = GLOW[e | 0], h = CORE[e | 0] * hot;
+-          d[o] += cr * g + h; d[o + 1] += cg * g + h; d[o + 2] += cb * g + h;
+-        }
+-      }
+-    }
+-    this.ctx.putImageData(this.img, 0, 0);
+-  }
+-
+-  destroy() {
+-    this.dead = true;
+-    cancelAnimationFrame(this.raf);
+-    this.io?.disconnect();
+-    document.removeEventListener("visibilitychange", this.wake);
+-  }
+-}
+diff --git a/src/atom/sphere/shapes.ts b/src/atom/sphere/shapes.ts
+deleted file mode 100644
+index 0b305db..0000000
+--- a/src/atom/sphere/shapes.ts
++++ /dev/null
+@@ -1,107 +0,0 @@
+-import { cloudFromBinary, proceduralBrain, proceduralFace, rng, type Cloud } from "@/atom/living/shapes";
+-
+-/** Фигуры образца владельца, по порядку показа. Единица — радиус стеклянной сферы. */
+-export const SEQUENCE = ["brain", "face", "robot", "galaxy", "star", "heart"] as const;
+-export type SphereShape = (typeof SEQUENCE)[number];
+-/** pos: x, y, z и подвижность губ (верхняя > 0, нижняя < 0). */
+-export type Figure = { pos: Float32Array; col: Float32Array };
+-type P = [number, number, number];
+-type Put = (p: P, color: P, lip?: number) => void;
+-
+-const TAU = Math.PI * 2;
+-const TEAL: P = [0.2, 0.86, 0.86], BLUE: P = [0.36, 0.5, 1], VIOLET: P = [0.62, 0.42, 0.98], LILAC: P = [0.8, 0.74, 1], ICE: P = [0.66, 0.88, 1], PINK: P = [1, 0.5, 0.68], WHITE: P = [1, 0.92, 1];
+-const mix = (a: P, b: P, k: number): P => { const t = Math.min(1, Math.max(0, k)); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };
+-const dim = (c: P, k: number): P => [c[0] * k, c[1] * k, c[2] * k];
+-
+-function figure(n: number, seed: number, fn: (i: number, r: () => number, put: Put) => void): Figure {
+-  const pos = new Float32Array(n * 4), col = new Float32Array(n * 3), r = rng(seed);
+-  for (let i = 0; i < n; i++)
+-    fn(i, r, (p, c, lip = 0) => { pos.set([p[0], p[1], p[2], lip], i * 4); col.set(c, i * 3); });
+-  return { pos, col };
+-}
+-
+-/** Точка на ломаной: t от 0 до 1. */
+-function along(pts: P[], t: number, closed: boolean): P {
+-  const last = closed ? pts.length : pts.length - 1, k = Math.min(last - 1e-6, t * last), i = Math.floor(k);
+-  return lerp(pts[i], pts[(i + 1) % pts.length], k - i);
+-}
+-const lerp = (a: P, b: P, t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+-
+-const brain = (n: number, src: Cloud) => figure(n, 31, (i, r, put) => {
+-  // Вид сбоку: продольная ось облака становится горизонтальной.
+-  const x = src.pos[i * 3 + 2] * 0.8, y = src.pos[i * 3 + 1] * 0.8, z = -src.pos[i * 3] * 0.8;
+-  const edge = Math.hypot(x, y) + (r() - 0.5) * 0.5;
+-  put([x, y, z], dim(mix(r() < 0.24 ? VIOLET : BLUE, TEAL, (edge - 0.5) * 1.5), 0.95));
+-});
+-
+-// Ориентиры сетки лица MediaPipe.
+-const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+-const EYES = [[33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7], [263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249]];
+-const BROWS = [[70, 63, 105, 66, 107], [300, 293, 334, 296, 336]];
+-const LIPS = [[61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291], [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291]];
+-const INNER = [[78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308], [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308]];
+-const NOSE = [[129, 98, 97], [326, 327, 358]];
+-
+-const face = (n: number, src: Cloud, mesh: boolean) => {
+-  const at = (k: number): P => [src.pos[k * 3] * 0.73, src.pos[k * 3 + 1] * 0.79, src.pos[k * 3 + 2] * 0.5];
+-  const line = (ids: number[]) => ids.map(at);
+-  const smile = (p: P): P => { const u = p[0] / 0.2; return [p[0] * 1.16, p[1] + 0.075 * u * u - 0.03, p[2]]; };
+-  return figure(n, 32, (i, r, put) => {
+-    const j = (): number => (r() - 0.5) * 0.006;
+-    const draw = (p: P, c: P, lip = 0) => put([p[0] + j(), p[1] + j(), p[2] + 0.02], c, lip);
+-    const k = mesh ? i % 25 : 99, side = r() < 0.5 ? 0 : 1;
+-    if (k === 0 || k === 1) return draw(along(line(OVAL), r(), true), dim(ICE, 0.42));
+-    if (k === 2) return draw(along(line(EYES[side]), r(), true), ICE);
+-    if (k === 3) return draw(along(line(BROWS[side]), r(), false), dim(ICE, 0.75));
+-    if (k === 4 || k === 5) return draw(smile(along(line(LIPS[side]), r(), false)), PINK, side ? -1 : 0.3);
+-    if (k === 6) return draw(smile(along(line(INNER[side]), r(), false)), dim(LILAC, 0.8), side ? -0.8 : 0.3);
+-    if (k === 7 && i % 2) return draw(along(line(NOSE[side]), r(), false), dim(ICE, 0.6));
+-    if (k === 7) {
+-      const e = EYES[side].map(at), a = r() * TAU, cx = e.reduce((s, p) => s + p[0], 0) / e.length, cy = e.reduce((s, p) => s + p[1], 0) / e.length;
+-      return draw([cx + Math.cos(a) * 0.03, cy + Math.sin(a) * 0.03, e[4][2]], ICE);
+-    }
+-    const p = at(i);
+-    put([p[0], p[1], p[2]], dim(mix(mix(BLUE, TEAL, r()), VIOLET, r() * 0.7), 0.42));
+-  });
+-};
+-
+-const robot = (n: number) => figure(n, 33, (i, r, put) => {
+-  const k = i % 20, side = r() < 0.5 ? -1 : 1, a = r() * TAU;
+-  if (k < 2) { const d = Math.sqrt(r()); return put([side * 0.275 + Math.cos(a) * d * 0.078, 0.08 + Math.sin(a) * d * 0.125, 0.3], dim(TEAL, 0.95)); }
+-  if (k === 2) { const u = r() * 2 - 1; return put([u * 0.26, -0.255 + 0.065 * u * u + (r() - 0.5) * 0.018, 0.3], WHITE, u * u < 0.8 ? -0.35 : 0); }
+-  if (k === 3) return i % 40 === 3
+-    ? put([(r() - 0.5) * 0.012, 0.5 + r() * 0.2, 0], ICE)
+-    : put([Math.cos(a) * 0.068 * Math.sqrt(r()), 0.765 + Math.sin(a) * 0.068 * Math.sqrt(r()), 0], mix(ICE, LILAC, r()));
+-  if (k === 4) return put([side * 0.71, 0.01 + Math.cos(a) * 0.185, Math.sin(a) * 0.12], ICE);
+-  // Скруглённый корпус: больше точек у края, как у стеклянной оболочки.
+-  const d = Math.pow(r(), 0.32), q = 5, c = Math.cos(a), h = Math.sin(a), edge = d / Math.pow(Math.abs(c) ** q + Math.abs(h) ** q, 1 / q);
+-  const x = c * edge * 0.665, y = h * edge * 0.49;
+-  put([x, y, (r() < 0.5 ? -1 : 1) * 0.26 * Math.sqrt(1 - d * d)], dim(mix(TEAL, VIOLET, 0.5 + (x * 0.7 - y * 0.8) + (r() - 0.5) * 0.7), 0.35 + 0.45 * d));
+-});
+-
+-const galaxy = (n: number) => figure(n, 34, (i, r, put) => {
+-  const d = Math.pow(r(), 0.62), arm = ((i % 2) * TAU) / 2, a = arm + d * 5.2 + (r() - 0.5) * (r() < 0.65 ? 0.9 : 5);
+-  const c = mix(mix(WHITE, VIOLET, d * 2.2), TEAL, (d - 0.55) * 2.4);
+-  put([Math.cos(a) * d * 0.78, (r() - 0.5) * 0.1 * (1 - d * 0.75), Math.sin(a) * d * 0.78], dim(c, 0.75));
+-});
+-
+-/** Лента вдоль замкнутой кривой: ширина уходит в глубину и видна при повороте. */
+-const ribbon = (n: number, seed: number, curve: (t: number) => [number, number], width: (t: number) => P, color: (t: number, w: number, r: () => number) => P) =>
+-  figure(n, seed, (_i, r, put) => {
+-    const t = r() * TAU, w = r() * 2 - 1, [x, y] = curve(t), s = width(t), j = () => (r() - 0.5) * 0.01;
+-    put([x + s[0] * w + j(), y + s[1] * w + j(), s[2] * w], color(t, w, r));
+-  });
+-const star = (n: number) => ribbon(n, 35,
+-  (t) => { const d = 0.6 + 0.16 * Math.cos(5 * t); return [Math.sin(t) * d, Math.cos(t) * d]; },
+-  (t) => { const s = 0.075 * Math.sin(5 * t + 0.8); return [Math.sin(t) * s, Math.cos(t) * s, 0.13]; },
+-  (t, w, r) => dim(mix(TEAL, VIOLET, 0.5 + 0.75 * Math.sin(t - 0.6) + (r() - 0.5) * 0.4), 0.72 + 0.2 * Math.abs(w)));
+-const heart = (n: number) => ribbon(n, 36,
+-  (t) => [(16 * Math.sin(t) ** 3) / 23, (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 21.5 + 0.06],
+-  () => [0, 0, 0.17],
+-  (t, _w, r) => dim(mix(mix(BLUE, ICE, r()), VIOLET, 0.35 + 0.6 * Math.sin(t) + (r() - 0.5) * 0.4), 0.72));
+-
+-export async function buildFigures(n: number): Promise<Record<SphereShape, Figure>> {
+-  const buf = await fetch("/atom-ai/living/shapes.bin").then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+-  const b = buf && cloudFromBinary(buf, 0, n), f = buf && cloudFromBinary(buf, 1, n);
+-  return { brain: brain(n, b || proceduralBrain(n)), face: face(n, f || proceduralFace(n), !!f), robot: robot(n), galaxy: galaxy(n), star: star(n), heart: heart(n) };
+-}
+diff --git a/src/atom/sphere/signals.ts b/src/atom/sphere/signals.ts
+new file mode 100644
+index 0000000..68aa454
+--- /dev/null
++++ b/src/atom/sphere/signals.ts
+@@ -0,0 +1,32 @@
++import { FORMS, prismCommand, type PrismKey } from "./atom-prism.mjs";
++
++export type PrismSignal = { key: PrismKey; target?: HTMLElement };
++export const PRISM_EVENT = "atom:prism-cue";
++
++export function signalPrism(key: PrismKey, target?: HTMLElement) {
++  if (typeof window !== "undefined") {
++    window.dispatchEvent(new CustomEvent<PrismSignal>(PRISM_EVENT, { detail: { key, target } }));
++  }
++}
++export function localPrism(text: string): string | null {
++  const prompt = text.toLowerCase().replace(/ё/g,"е").replace(/[,!.?…]/g," ").replace(/\s+/g," ").trim().replace(/^атом /,"");
++  const help = /^(?:покажи )?(?:где|куда|как) (?:нажать чтобы )?(?:добавить|прикрепить|загрузить|ввести|создать|найти|открыть|сделать) (фото|файл|запрос|текст|видео|сайт|музыку|озвучку|изображение)$/.exec(prompt);
++  if (help && typeof document !== "undefined" && !document.hidden) {
++    const mode: Record<string, string> = {фото:"image", изображение:"image", файл:"attachment", запрос:"prompt", текст:"chat", видео:"video", сайт:"site", музыку:"music", озвучку:"tts"};
++    const selector = '[data-prism-target="' + mode[help[1]] + '"]';
++    const findAttachment = /(?:добавить|прикрепить|загрузить) фото$/.test(prompt);
++    const target = document.querySelector<HTMLElement>(findAttachment ? "[data-prism-attach]" : selector);
++    if (target && target.getClientRects().length && target.isConnected) {
++      signalPrism("point",target);
++      return "Подсветил нужное место.";
++    }
++  }
++  const key = prismCommand(text);
++  if (!key) return null;
++  signalPrism(key);
++  if (key === "idle") return "Возвращаю сферу.";
++  if (key === "heart" && /спасибо|благодарю/i.test(text)) return "Всегда рад помочь!";
++  if (key === "smile") return "Улыбаюсь!";
++  if (key === "wink") return "Подмигиваю!";
++  return "Показываю образ «" + FORMS[key] + "».";
++}
+diff --git a/src/atom/sphere/sphere.css b/src/atom/sphere/sphere.css
+index 4fd9aa9..7e43c9c 100644
+--- a/src/atom/sphere/sphere.css
++++ b/src/atom/sphere/sphere.css
+@@ -28,3 +28,15 @@
+   -webkit-mask: radial-gradient(closest-side, transparent 97.4%, #000 98.6%);
+   mask: radial-gradient(closest-side, transparent 97.4%, #000 98.6%);
+ }
++
++/* Keep the visible diameter of the existing button and draw the bloom outside it. */
++.atom-sphere > .atom-prism-canvas {
++  position: absolute;
++  width: 122%;
++  max-width: none;
++  height: 122%;
++  inset: -11%;
++  display: block;
++  pointer-events: none;
++}
++[data-prism-lit], [data-prism-attach] { outline: 1px solid #79ddff; box-shadow: 0 0 22px #55abff38; }
+diff --git a/src/components/app/VoiceMode.tsx b/src/components/app/VoiceMode.tsx
+index 7d7625a..d1f4baa 100644
+--- a/src/components/app/VoiceMode.tsx
++++ b/src/components/app/VoiceMode.tsx
+@@ -1,3 +1,5 @@
++import { localPrism, signalPrism } from "@/atom/sphere/signals";
++import { emptyMemory, isRecallQuestion, memorable, recallAnswer } from "@/atom/memory/memory";
+ import { depthReceipt } from "./chat-depth";
+ import { mediaIntent, specialIntent } from "@/lib/api";
+ import { useCallback, useEffect, useRef, useState } from "react";
+@@ -54,6 +56,7 @@ const VoiceMode = () => {
+   const [error, setError] = useState("");
+   const [chatId, setChatId] = useState<number | undefined>();
+   const activeChat = useRef<number | undefined>(undefined);
++  const firstPhrase = useRef<string | null>(null);
+   const [auto, setAuto] = useState(true);
+   const [prefs] = usePrefs();
+   const rec = useRecorder();
+@@ -71,6 +74,7 @@ const VoiceMode = () => {
+   const stopAudio = speak.stop;
+   const cancelMic = rec.cancel;
+   const finish = useCallback(() => {
++    signalPrism("idle");
+     ++turnRef.current;
+     window.clearTimeout(delayed.current);
+     stopAudio();
+@@ -84,6 +88,7 @@ const VoiceMode = () => {
+     const reset = () => {
+       finish();
+       activeChat.current = undefined;
++      firstPhrase.current = null;
+       setChatId(undefined);
+       setAnswer("");
+       setHeard("");
+@@ -141,6 +146,16 @@ const VoiceMode = () => {
+         return;
+       }
+       setHeard(text);
++      const visualReply = isRecallQuestion(text)
++        ? recallAnswer({ ...emptyMemory(), first: firstPhrase.current })
++        : localPrism(text);
++      firstPhrase.current ??= memorable(text);
++      if (visualReply) {
++        setAnswer(visualReply);
++        setState("IDLE");
++        afterSpeech(turn);
++        return;
++      }
+       setAnswer("");
+       setState("THINKING");
+       const studio =
+@@ -211,6 +226,7 @@ const VoiceMode = () => {
+   }, [speak.error]);
+ 
+   const onOrb = () => {
++    speak.prime();
+     if (state === "ERROR" && speak.replayId) {
+       void replay();
+       return;
+@@ -334,7 +350,7 @@ const VoiceMode = () => {
+           )}
+           {(state === "IDLE" || state === "ERROR") && (
+             <button
+-              onClick={() => void listen()}
++              onClick={() => { speak.prime(); void listen(); }}
+               className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground"
+             >
+               <Icon name="Mic" size={16} /> Говорить
+diff --git a/src/components/assistant/AtomAssistantDock.tsx b/src/components/assistant/AtomAssistantDock.tsx
+index 2d57033..6a98ba3 100644
+--- a/src/components/assistant/AtomAssistantDock.tsx
++++ b/src/components/assistant/AtomAssistantDock.tsx
+@@ -1,3 +1,4 @@
++import { localPrism, signalPrism } from "@/atom/sphere/signals";
+ import { openFeedback } from "@/lib/feedback";
+ import {
+   useCallback,
+@@ -152,6 +153,7 @@ const AtomAssistantDock = ({ bridge }: { bridge: HeroBridge }) => {
+   useEffect(() => clearOffer(), [path, clearOffer]);
+   const stopAll = useCallback(
+     (keepFilePicker = false) => {
++      signalPrism("idle");
+       clearOffer();
+       taps.current = [];
+       window.clearTimeout(resumeTimer.current);
+@@ -616,6 +618,12 @@ const AtomAssistantDock = ({ bridge }: { bridge: HeroBridge }) => {
+         say("Автовыбор включён.");
+         return;
+       }
++      const response = localPrism(text);
++      if (response) {
++        if (parseLook(text)?.type === "reset") living.apply({ type: "reset" });
++        say(response);
++        return;
++      }
+       const studioTool = matchStudioCommand(text);
+       if (studioTool) {
+         if (!getToken()) {
+@@ -679,6 +687,7 @@ const AtomAssistantDock = ({ bridge }: { bridge: HeroBridge }) => {
+       policy,
+       path,
+       orbAnswer.view.state,
++      living,
+       router,
+     ],
+   );
+@@ -962,7 +971,10 @@ const AtomAssistantDock = ({ bridge }: { bridge: HeroBridge }) => {
+             >
+               <AtomSphere
+                 look={livingOn ? living.look : null}
+-                state={orbState}
++                state={voice.error && !listening ? "error" : orbState}
++                phase={flow.task?.phase}
++                answer={orbAnswer.view.state}
++                kind={flow.visualKind}
+                 level={level}
+                 className="pointer-events-none w-full"
+               />
+diff --git a/src/components/assistant/AtomAssistantProvider.tsx b/src/components/assistant/AtomAssistantProvider.tsx
+index 6ee67ad..8c79ce7 100644
+--- a/src/components/assistant/AtomAssistantProvider.tsx
++++ b/src/components/assistant/AtomAssistantProvider.tsx
+@@ -26,6 +26,7 @@ function useAtomShown() {
+ 
+ function SiteDock({ bridge }: { bridge: ReturnType<typeof createHeroBridge> }) {
+   const path = useRouterState({ select: state => state.location.pathname });
++  const talkPage = path === "/" || path.replace(/\/$/, "") === "/atom";
+   const shown = useAtomShown();
+   const [ownerId, setOwnerId] = useState<number | null>(null);
+   const [unconfirmed, setUnconfirmed] = useState(false);
+@@ -38,13 +39,13 @@ function SiteDock({ bridge }: { bridge: ReturnType<typeof createHeroBridge> }) {
+       pending = new AbortController();
+       const { signal } = pending;
+       const token = getToken();
+-      if (known !== token || !token || path !== "/") {
++      if (known !== token || !token || !talkPage) {
+         setOwnerId(null);
+         setUnconfirmed(false);
+         setDismissed(false);
+       }
+       known = token;
+-      if (!token || path !== "/") return;
++      if (!token || !talkPage) return;
+       const valid = () => !signal.aborted && getToken() === token;
+       void api.me().then(async ({user}) => {
+         if (!valid()) return;
+@@ -73,15 +74,15 @@ function SiteDock({ bridge }: { bridge: ReturnType<typeof createHeroBridge> }) {
+       window.removeEventListener("atom-auth-change", check);
+       window.removeEventListener("focus", check);
+     };
+-  }, [path]);
+-  if (path === "/" && ownerId !== null) return (
++  }, [talkPage]);
++  if (talkPage && ownerId !== null) return (
+     <Suspense fallback={null}><OwnerHome key={ownerId} /></Suspense>
+   );
+   if (!shown) return null;
+   return (
+     <>
+       <AtomAssistantDock bridge={bridge} />
+-      {path === "/" && unconfirmed && !dismissed && (
++      {talkPage && unconfirmed && !dismissed && (
+         <aside role="status" data-home-voice-budget="unconfirmed"
+           className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 z-40 w-[min(22rem,calc(100vw-7rem))] rounded-2xl border border-border bg-card p-4 text-sm leading-5 text-foreground shadow-lg">
+           <strong>Платный голос на паузе</strong>
+diff --git a/src/components/assistant/OrbTask.tsx b/src/components/assistant/OrbTask.tsx
+index bc8af6a..e2594cf 100644
+--- a/src/components/assistant/OrbTask.tsx
++++ b/src/components/assistant/OrbTask.tsx
+@@ -96,6 +96,7 @@ async function bounded<T>(pending: Promise<T>, ms = 35000): Promise<T> {
+ 
+ export function useOrbTask(enabled = true, area: "public" | "home" | "staff" = "public") {
+   const [task, set] = useState<Task | null>(null);
++  const [visualKind, setVisualKind] = useState<string>("");
+   const seq = useRef(0),
+     session = useRef(""),
+     current = useRef<Task | null>(null),
+@@ -251,6 +252,7 @@ export function useOrbTask(enabled = true, area: "public" | "home" | "staff" = "
+   function begin(p: Plan) {
+     if (!enabled || document.hidden || current.current || !getToken()) return false;
+     session.current = getToken();
++    setVisualKind(p.kind);
+     const id = ++seq.current;
+     if (p.needsPhoto) show({ phase: "photo", plan: p });
+     else void quote(p, id);
+@@ -345,7 +347,7 @@ export function useOrbTask(enabled = true, area: "public" | "home" | "staff" = "
+       }
+     }
+   }
+-  return { task, begin, cancel, dismiss, verify, confirm, upload, review };
++  return { task, visualKind: task ? visualKind : "", begin, cancel, dismiss, verify, confirm, upload, review };
+ }
+ 
+ export function OrbTaskStrip({
+@@ -373,7 +375,7 @@ export function OrbTaskStrip({
+             Добавьте исходное фото в «Мои файлы». После загрузки покажу модель и
+             цену.
+           </p>
+-          <label className={btn + " cursor-pointer focus-within:ring"}>
++          <label data-prism-attach className={btn + " cursor-pointer focus-within:ring"}>
+             Выбрать фото
+             <input
+               aria-label="Исходное фото"
+diff --git a/src/components/atom/Hero.tsx b/src/components/atom/Hero.tsx
+index 2c06e90..31a23c5 100644
+--- a/src/components/atom/Hero.tsx
++++ b/src/components/atom/Hero.tsx
+@@ -1,3 +1,4 @@
++import { localPrism } from "@/atom/sphere/signals";
+ import { mediaIntent, specialIntent } from "@/lib/api";
+ import { SiteExample as Demo } from "@/components/app/ChatView";
+ import { useEffect, useRef, useState } from "react";
+@@ -113,6 +114,11 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+     }
+     if (value.length > limit) return;
+     voice.stop();
++    if (kind === "chat" && localPrism(value)) {
++      setValue("");
++      warn("");
++      return;
++    }
+     try {
+       const task =
+         kind === "chat"
+@@ -166,6 +172,7 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+                   <button
+                     type="button"
+                     key={key}
++                    data-prism-target={key}
+                     aria-pressed={kind === key}
+                     onClick={() => {
+                       choose(key);
+@@ -188,6 +195,7 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+                   setUndo(null);
+                   warn("");
+                 }}
++                data-prism-target="prompt"
+                 aria-label="Задача для Атома"
+                 aria-describedby="home-composer-note"
+                 placeholder={
+@@ -229,6 +237,7 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+                 <button
+                   type="button"
+                   onClick={() => file.current?.click()}
++                  data-prism-target="attachment"
+                   aria-label="Добавить текст из файла"
+                   title="Добавить текст из TXT, MD или CSV"
+                   className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+diff --git a/src/components/staff/atom/AtomDock.tsx b/src/components/staff/atom/AtomDock.tsx
+index ae458da..241b10c 100644
+--- a/src/components/staff/atom/AtomDock.tsx
++++ b/src/components/staff/atom/AtomDock.tsx
+@@ -211,6 +211,8 @@ const AtomDock = () => {
+               <AtomSphere
+                 look={living.look}
+                 state={state}
++                phase={flow.task?.phase}
++                kind={flow.visualKind}
+                 level={mic.level}
+                 className="pointer-events-none w-full"
+               />
+diff --git a/src/components/staff/atom/AtomPage.tsx b/src/components/staff/atom/AtomPage.tsx
+index 866bf1b..5550b25 100644
+--- a/src/components/staff/atom/AtomPage.tsx
++++ b/src/components/staff/atom/AtomPage.tsx
+@@ -84,6 +84,7 @@ const Dialog = () => {
+     tap,
+     living,
+     stopAll,
++    flow,
+   } = useAtom();
+   const heroPress = useOrbPress(tap, () => {
+     if (mic.listening || mic.sttBusy || busy || speaking || preparing)
+@@ -147,6 +148,8 @@ const Dialog = () => {
+               state={mic.listening ? "listening" : state}
+               level={mic.listening ? mic.level : level}
+               look={living.look}
++              phase={flow.task?.phase}
++              kind={flow.visualKind}
+               className="pointer-events-none w-full"
+             />
+           </button>
+diff --git a/src/components/staff/atom/AtomSession.tsx b/src/components/staff/atom/AtomSession.tsx
+index 11172a7..5292094 100644
+--- a/src/components/staff/atom/AtomSession.tsx
++++ b/src/components/staff/atom/AtomSession.tsx
+@@ -1,3 +1,5 @@
++import { localPrism, signalPrism } from "@/atom/sphere/signals";
++import { emptyMemory, isRecallQuestion, memorable, recallAnswer } from "@/atom/memory/memory";
+ import {
+   financeCommand,
+   financeNavigation,
+@@ -101,6 +103,9 @@ export const siteSpeech = async (
+   }
+   return requestSiteSpeech(body, token);
+ };
++/** Экранная защита. Жёсткий лимит Staff ставит серверный патч docs/patches/staff-day-cap.patch. */
++const STAFF_DAY_KOP = 100000;
++const STAFF_FULL = "Дневной лимит Staff 1000 ₽ израсходован. Платный голос остановлен до 00:00 по Москве.";
+ export const playRate = (v: unknown) =>
+   typeof v === "number" && Number.isFinite(v) && v >= 0.5 && v <= 2 ? v : 1;
+ 
+@@ -370,6 +375,8 @@ export const AtomSessionProvider = ({
+     [diagnostics],
+   );
+   const [interruptEnabled, setInterruptEnabled] = useState(false);
++  // A phone reroutes sound while its microphone is open: there a tap interrupts instead.
++  useEffect(() => setInterruptEnabled(window.matchMedia("(pointer: fine)").matches), []);
+   const allowInterrupt = useRef(false);
+   allowInterrupt.current = interruptEnabled;
+   const meterValue = useRef(0);
+@@ -571,6 +578,8 @@ export const AtomSessionProvider = ({
+     };
+   }, [front, owner]);
+   const modes = front ? frontModes : home?.voice_modes;
++  const staffFull = useRef(false);
++  staffFull.current = owner && !front && (home?.budget?.total_spent_kop ?? 0) >= STAFF_DAY_KOP;
+   const [speakEnabled, setSpeakEnabled] = useState(front);
+   const [dockOpen, setDockOpen] = useState(false);
+   const reportPath = useRef<string | null>(null);
+@@ -681,7 +690,8 @@ export const AtomSessionProvider = ({
+       });
+   }, [front]);
+ 
+-  const cancelTurn = useCallback(() => {
++  const cancelTurn = useCallback((keepForm = false) => {
++    if (!keepForm) signalPrism("idle");
+     diagnostics.cancel();
+     clearTimeout(playbackTimer.current);
+     silence();
+@@ -1174,6 +1184,7 @@ export const AtomSessionProvider = ({
+       }
+       setPreparing(true);
+       try {
++        if (staffFull.current) throw new Error(STAFF_FULL);
+         if (LOOKS_SECRET.test(text)) {
+           diagnostics.cancel();
+           lat.current.finish();
+@@ -1449,6 +1460,30 @@ export const AtomSessionProvider = ({
+           setVoiceNote("Завершите или скройте текущую задачу.");
+           return;
+         }
++        const first = isRecallQuestion(text)
++          ? [...oldTurns.current, ...turnsRef.current].find((t) => t.role === "user" && memorable(t.text))
++          : undefined;
++        const visualReply = !isRecallQuestion(text)
++          ? localPrism(text)
++          : olderBefore !== null
++            ? "Начало этого диалога ещё не загружено. Откройте ранние сообщения и повторите."
++            : recallAnswer({ ...emptyMemory(), first: first ? memorable(first.text) : null });
++        if (visualReply) {
++          if (fromInput) setDraft("");
++          if (parseLook(text)?.type === "reset") {
++            persona.current = "";
++            living.apply({ type: "reset" });
++          }
++          const turn_id = newTurnId();
++          setTurns((ts) => [
++            ...ts.slice(-298),
++            { turn_id, role: "user", text },
++            { turn_id, role: "assistant", text: visualReply, source: "local", cost_kop: 0 },
++          ]);
++          setVoiceNote(visualReply);
++          afterSpeech(gen.current);
++          return;
++        }
+         const plan = owner && orbPlan(text);
+         if (plan && flow.begin(plan)) {
+           if (fromInput) setDraft("");
+@@ -1912,12 +1947,16 @@ export const AtomSessionProvider = ({
+     async (auto = false, interrupt = false) => {
+       if (document.hidden || (interrupt && !serverStt)) return;
+       if (!auto) talkRun.current = { startedAt: Date.now(), turns: 1 };
+-      if (!interrupt) cancelTurn();
++      if (!interrupt) cancelTurn(auto);
+       const current = captureTurn();
+       listenTurn.current = current;
+       transcriptRef.current = "";
+       setTranscript("");
+       setMicError("");
++      if (staffFull.current) {
++        setMicError(STAFF_FULL);
++        return;
++      }
+       const request = modesRequest.current;
+       const selected = owner && front ? await request : staffModes.current;
+       if (!current() || document.hidden) return;
+diff --git a/src/hooks/use-speak.ts b/src/hooks/use-speak.ts
+index 584f7cd..8e51f68 100644
+--- a/src/hooks/use-speak.ts
++++ b/src/hooks/use-speak.ts
+@@ -12,6 +12,8 @@ export function useSpeak() {
+   const [replayId, setReplayId] = useState<number | null>(null);
+   const [error, setError] = useState("");
+   const audioRef = useRef<HTMLAudioElement | null>(null);
++  // Unlocked by a tap and reused: phones refuse a new element created after the network wait.
++  const player = useRef<HTMLAudioElement | null>(null);
+   const cancelRef = useRef(0);
+   const cancelStart = useRef<(() => void) | null>(null);
+   // Only for the current account and mounted view. No persistent audio cache.
+@@ -53,6 +55,15 @@ export function useSpeak() {
+     };
+   }, [stop]);
+ 
++  /** Call synchronously inside the tap. Silent clip, no request. */
++  const prime = useCallback(() => {
++    if (player.current) return;
++    const a = new Audio();
++    player.current = a;
++    a.src = "data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==";
++    void a.play().catch(() => undefined);
++  }, []);
++
+   const play = useCallback(
+     async (
+       messageId: number,
+@@ -97,7 +108,8 @@ export function useSpeak() {
+         if (!current()) return null;
+         if (!url) throw new Error("Озвучка ещё не готова. Проверьте задание в истории.");
+         ready.current = { id: messageId, url };
+-        const audio = new Audio(url);
++        const audio = player.current ?? new Audio();
++        audio.src = url;
+         audio.playbackRate = preferences().speed || 1;
+         audioRef.current = audio;
+         audio.onended = () => {
+@@ -147,5 +159,5 @@ export function useSpeak() {
+     return play(clip.id, clip.url, onEnd);
+   }, [play, replayId]);
+ 
+-  return { play, stop, replay, replayId, speakingId, loadingId, error, audioRef };
++  return { play, prime, stop, replay, replayId, speakingId, loadingId, error, audioRef };
+ }
+diff --git a/src/hooks/use-voice-meter.ts b/src/hooks/use-voice-meter.ts
+index 5fe56ba..5f87cd1 100644
+--- a/src/hooks/use-voice-meter.ts
++++ b/src/hooks/use-voice-meter.ts
+@@ -34,28 +34,23 @@ export function useVoiceMeter() {
+         cancelAnimationFrame(frame);
+         values = undefined;
+       };
+-      if (
+-        a.src.startsWith("data:audio/") &&
+-        a.src.length < 4300000 &&
+-        typeof OfflineAudioContext !== "undefined"
+-      ) {
+-        void Promise.resolve()
+-          .then(async () => {
+-            if (closed) return;
+-            const bytes = Uint8Array.from(atob(a.src.split(",")[1]), (c) =>
+-              c.charCodeAt(0),
+-            );
+-            const buf = await new OfflineAudioContext(
+-              1,
+-              1,
+-              16000,
+-            ).decodeAudioData(bytes.buffer);
+-            if (!closed)
+-              values = envelope(buf.getChannelData(0), buf.sampleRate);
+-          })
+-          .catch(() => {
+-            /* Keep the native player and its clock */
+-          });
++      // Only local audio already owned by this page. Never perform a second provider fetch.
++      const source = a.currentSrc || a.src;
++      const inline = source.startsWith("data:audio/") && source.length <= 4300000 && source.includes(";base64,");
++      const localBlob = source.startsWith("blob:" + location.origin + "/");
++      if ((inline || localBlob) && typeof OfflineAudioContext !== "undefined") {
++        const ctl = new AbortController();
++        const cleanup = destroy.current;
++        destroy.current = () => { ctl.abort(); cleanup(); };
++        void (async () => {
++          const bytes = inline
++            ? Uint8Array.from(atob(source.split(",")[1]), c => c.charCodeAt(0)).buffer
++            : await (await fetch(source, {signal:ctl.signal})).arrayBuffer();
++          if (closed || !bytes.byteLength || bytes.byteLength > 3145728) return;
++          const buf = await new OfflineAudioContext(1,1,16000).decodeAudioData(bytes);
++          if (!closed && (a.currentSrc || a.src) === source)
++            values = envelope(buf.getChannelData(0),buf.sampleRate);
++        })().catch(() => { /* Keep native audio. No level is better than a fabricated level. */ });
+       }
+       const tick = (now: number) => {
+         if (closed || a.ended || document.hidden) return;
+@@ -63,11 +58,11 @@ export function useVoiceMeter() {
+           last = now;
+           const t = a.currentTime;
+           const v =
+-            a.paused || a.readyState < 2
++            a.paused || a.muted || a.volume === 0 || a.readyState < 2
+               ? 0
+               : values
+                 ? values[Math.floor(t / 0.04)] || 0
+-                : 0.25 + 0.13 * Math.sin(13 * t);
++                : 0;
+           set(v);
+         }
+         frame = requestAnimationFrame(tick);
+diff --git a/src/lib/orb-local.ts b/src/lib/orb-local.ts
+index 6f17a72..d07cd74 100644
+--- a/src/lib/orb-local.ts
++++ b/src/lib/orb-local.ts
+@@ -138,6 +138,9 @@ export function highlightHome(id: HomeSection, path: string): boolean {
+   const top = Math.max(0, window.scrollY + heading.getBoundingClientRect().top - offset);
+   window.scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
+   heading.setAttribute(MARK, "");
++  if (typeof CustomEvent !== "undefined" && typeof window.dispatchEvent === "function") {
++    window.dispatchEvent(new CustomEvent("atom:prism-cue", { detail: { key: "point", target: heading } }));
++  }
+   markTimer = window.setTimeout(clearHighlight, 2600);
+   return true;
+ }
+diff --git a/src/lib/site-speech-contract.ts b/src/lib/site-speech-contract.ts
+index a7b62e6..278e757 100644
+--- a/src/lib/site-speech-contract.ts
++++ b/src/lib/site-speech-contract.ts
+@@ -123,7 +123,7 @@ export async function requestSiteSpeech(
+     res = await f("/api/atom/speak", {
+       method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
+       headers: { "Content-Type": "application/json", "X-Auth-Token": token },
+-      body: JSON.stringify(body), signal: AbortSignal.timeout(45000),
++      body: JSON.stringify({ ...body, session: token }), signal: AbortSignal.timeout(45000),
+     });
+   } catch {
+     throw new Error("Не удалось подтвердить итог озвучки. Повтор не выполнялся.");
+diff --git a/src/routes/api.atom.speak.tsx b/src/routes/api.atom.speak.tsx
+index 3af13fb..6c1bfac 100644
+--- a/src/routes/api.atom.speak.tsx
++++ b/src/routes/api.atom.speak.tsx
+@@ -5,12 +5,13 @@ import type { SiteSpeechBody } from "../server/atom-speech-core";
+ const J = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Atom-Speech-Contract": SITE_SPEECH_CONTRACT, "X-Content-Type-Options": "nosniff" };
+ const reply = (status: number, error: string) => new Response(JSON.stringify({ error }), { status, headers: J });
+ async function post({ request }: { request: Request }) {
+-  const token = request.headers.get("x-auth-token") || "";
+-  if (!token || token.length > 96) return reply(401, "Нужен вход владельца");
+   let value: unknown;
+   try {
+     value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await boundedBytes(request, 20000)));
+   } catch (e) { return reply((e as Error).message === "body_limit" ? 413 : 400, "Неверный или слишком длинный запрос"); }
++  // The published site proxy drops X-Auth-Token, so the same-origin client also sends the session in the body.
++  const token = request.headers.get("x-auth-token") || (objectValue(value) && typeof value.session === "string" ? value.session : "");
++  if (!token || token.length > 96) return reply(401, "Нужен вход владельца");
+   if (!objectValue(value) || typeof value.text !== "string" || !value.text.trim() || value.text.length > 1200 ||
+       typeof value.request_id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(value.request_id) ||
+       typeof value.surface !== "string" || !["home", "staff"].includes(value.surface) ||
+diff --git a/src/server/atom-speech-core.ts b/src/server/atom-speech-core.ts
+index 8e12039..0826a03 100644
+--- a/src/server/atom-speech-core.ts
++++ b/src/server/atom-speech-core.ts
+@@ -28,8 +28,8 @@ function safeEndpoint(raw: string): URL | null {
+   } catch { return null; }
+ }
+ function validPayload(p: unknown): p is Record<string, unknown> {
+-  return objectValue(p) && Object.keys(p).sort().join(",") === "input,language_code,model,response_format,voice" &&
+-    p.model === SITE_MODEL && p.voice === SITE_VOICE && p.language_code === "ru" &&
++  return objectValue(p) && ["input,language_code,model,response_format,voice", "input,model,response_format,voice"].includes(Object.keys(p).sort().join(",")) &&
++    p.model === SITE_MODEL && p.voice === SITE_VOICE && (p.language_code === undefined || p.language_code === "ru") &&
+     p.response_format === "mp3" && typeof p.input === "string" && p.input.length > 0 && p.input.length <= 1200;
+ }
+ function usageJson(value: unknown): string {
+@@ -53,9 +53,10 @@ export function parseProviderAudio(type: string, bytes: Uint8Array): { audio?: U
+   if (!objectValue(j)) return { usage: "" };
+   const usage = usageJson(j.usage);
+   if ((j.voice != null && j.voice !== SITE_VOICE) || (j.model != null && j.model !== SITE_MODEL) ||
+-      !["audio/mpeg", "audio/mp3"].includes(mime(String(j.contentType ?? j.content_type ?? ""))) ||
+-      typeof j.audio !== "string") return { usage };
+-  const raw = j.audio.trim().replace(/^data:audio\/(mpeg|mp3);base64,/, "");
++      !["", "audio/mpeg", "audio/mp3"].includes(mime(String(j.contentType ?? j.content_type ?? "")))) return { usage };
++  const encoded = j.audio ?? j.b64_json;
++  if (typeof encoded !== "string") return { usage };
++  const raw = encoded.trim().replace(/^data:audio\/(mpeg|mp3);base64,/, "");
+   if (!raw || raw.length > Math.ceil(SITE_AUDIO_MAX / 3) * 4 || raw.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw))
+     return { usage };
+   const out = Buffer.from(raw, "base64");
+@@ -134,12 +135,14 @@ export async function executeSiteSpeech(config: Settings, token: string, body: S
+     await settle("uncertain", "site_invalid_begin");
+     return { status: 502, error: "Сервер не подтвердил параметры. Запрос не отправлен." };
+   }
++  // MiniMax accepts exactly these four fields. Staff may still add language_code.
++  const { model, input, voice, response_format } = b.payload;
+   let r: Response;
+   const u = new URL(base.toString().replace(/\/$/, "") + "/audio/speech");
+   try {
+     r = await f(u, { method: "POST", cache: "no-store", redirect: "error", credentials: "omit",
+       headers: { Authorization: "Bearer " + config.key, "Content-Type": "application/json", Accept: "application/json, audio/mpeg" },
+-      body: JSON.stringify(b.payload), signal: AbortSignal.timeout(24000) });
++      body: JSON.stringify({ model, input, voice, response_format }), signal: AbortSignal.timeout(24000) });
+   } catch {
+     await settle("uncertain", "site_network");
+     return { status: 502, error: "Нет подтверждённого ответа голосового сервиса. Повтор не выполнялся." };
+diff --git a/tests/atom/chat-quote-contract.mjs b/tests/atom/chat-quote-contract.mjs
+index 4c0c8b0..a9424b8 100644
+--- a/tests/atom/chat-quote-contract.mjs
++++ b/tests/atom/chat-quote-contract.mjs
+@@ -1,7 +1,8 @@
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+-import {createJiti} from 'jiti';
++import * as jitiModule from 'jiti';
+ import {fileURLToPath} from 'node:url';
++const createJiti = jitiModule.createJiti ?? ((url, options) => { const load = jitiModule.default(url, { ...options, interopDefault: true }); return { import: async (p) => load(p) }; });
+ const jiti = createJiti(import.meta.url, {
+   alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) },
+   tryNative: false,
+diff --git a/tests/atom/client-stt-contract.mjs b/tests/atom/client-stt-contract.mjs
+index 9591d36..4f5488b 100644
+--- a/tests/atom/client-stt-contract.mjs
++++ b/tests/atom/client-stt-contract.mjs
+@@ -1,7 +1,8 @@
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+-import {createJiti} from 'jiti';
++import * as jitiModule from 'jiti';
+ import {fileURLToPath} from 'node:url';
++const createJiti = jitiModule.createJiti ?? ((url, options) => { const load = jitiModule.default(url, { ...options, interopDefault: true }); return { import: async (p) => load(p) }; });
+ const jiti = createJiti(import.meta.url, {
+   alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) },
+   tryNative: false,
+diff --git a/tests/atom/owner-speech-contract.mjs b/tests/atom/owner-speech-contract.mjs
+index cfa434e..bb615e6 100644
+--- a/tests/atom/owner-speech-contract.mjs
++++ b/tests/atom/owner-speech-contract.mjs
+@@ -1,8 +1,8 @@
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+ import {readFileSync} from 'node:fs';
+-import {createJiti} from 'jiti';
+-const {resolveOwnerSpeech,OWNER_SPEECH_CONTRACT,OWNER_SPEECH_MODEL,OWNER_SPEECH_VOICE}=await createJiti(import.meta.url).import('../../src/lib/voice-turn.ts');
++import * as jitiModule from 'jiti';
++const {resolveOwnerSpeech,OWNER_SPEECH_CONTRACT,OWNER_SPEECH_MODEL,OWNER_SPEECH_VOICE}=await (jitiModule.createJiti??(url=>{const load=jitiModule.default(url,{interopDefault:true});return {import:async p=>load(p)}}))(import.meta.url).import('../../src/lib/voice-turn.ts');
+ const audio=readFileSync(new URL('./voice-silence.base64',import.meta.url),'utf8').trim();
+ const uri='data:audio/mpeg;base64,'+audio;
+ const identity={model:OWNER_SPEECH_MODEL,voice:OWNER_SPEECH_VOICE};
+diff --git a/tests/atom/site-speech-contract.mjs b/tests/atom/site-speech-contract.mjs
+index 76cb333..35b827f 100644
+--- a/tests/atom/site-speech-contract.mjs
++++ b/tests/atom/site-speech-contract.mjs
+@@ -1,8 +1,8 @@
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+ import {readFileSync} from 'node:fs';
+-import {createJiti} from 'jiti';
+-const jiti=createJiti(import.meta.url);
++import * as jitiModule from 'jiti';
++const jiti=(jitiModule.createJiti??(url=>{const load=jitiModule.default(url,{interopDefault:true});return {import:async p=>load(p)}}))(import.meta.url);
+ const {executeSiteSpeech,beginSignature,parseProviderAudio}=await jiti.import('../../src/server/atom-speech-core.ts');
+ const {requestSiteSpeech,SITE_SPEECH_CONTRACT:CONTRACT,SITE_AUDIO_MAX:MAX,SITE_VOICE:VOICE,SITE_MODEL:MODEL,boundedBytes}=await jiti.import('../../src/lib/site-speech-contract.ts');
+ const audio=Buffer.from(readFileSync(new URL('./voice-silence.base64',import.meta.url),'utf8').trim(),'base64');
+@@ -229,3 +229,13 @@ test('home client must not fallback to unverified media after missing or pre-dis
+   assert.equal(requests,1);
+  }
+ });
++
++test('provider receives exactly four fields; b64_json and JSON without a type are accepted',async()=>{
++ for(const provider of [mp3,()=>response({b64_json:audio.toString('base64')}),()=>response({audio:audio.toString('base64')})]){
++  const x=fixture({provider});assert.equal((await executeSiteSpeech(config,token,body,x.f)).status,200);
++  assert.deepEqual(x.providers()[0].sent,{model:MODEL,input:body.text,voice:VOICE,response_format:'mp3'});assert.equal(x.providers().length,1);
++ }
++});
++test('client also sends the session in the body for proxies that drop the header',async()=>{
++ await assert.rejects(requestSiteSpeech(body,token,async(_,o)=>{assert.equal(JSON.parse(o.body).session,token);return new Response(null,{status:500});}));
++});
+diff --git a/tests/browser/atom-voice.run.mjs b/tests/browser/atom-voice.run.mjs
+new file mode 100644
+index 0000000..108ac3d
+--- /dev/null
++++ b/tests/browser/atom-voice.run.mjs
+@@ -0,0 +1,114 @@
++// Полный путь на фикстурах: WAV-микрофон → настоящий VAD → STT → ответ → MP3 → playing → следующая реплика.
++// Сервер и поставщик подменены, расходов нет. Запуск: PW=/путь/node_modules/playwright node tests/browser/atom-voice.run.mjs
++import { createRequire } from "node:module";
++import { execFileSync } from "node:child_process";
++import fs from "node:fs";
++const { chromium } = createRequire(import.meta.url)(process.env.PW || "playwright");
++fs.mkdirSync("/tmp/shots", { recursive: true });
++const ff = (...a) => execFileSync("ffmpeg", ["-v", "error", "-y", ...a]);
++ff("-f", "lavfi", "-i", "aevalsrc='if(between(t,1.2,2.6),0.5*sin(2*PI*180*t)*(0.6+0.4*sin(2*PI*5*t)),0)':d=9:s=48000", "/tmp/mic.wav");
++ff("-f", "lavfi", "-i", "aevalsrc='0.4*sin(2*PI*160*t)*(0.5+0.5*sin(2*PI*4*t))':d=1.6:s=32000", "-b:a", "64k", "-write_xing", "0", "-id3v2_version", "0", "/tmp/answer.mp3");
++const mp3 = fs.readFileSync("/tmp/answer.mp3");
++ff("-stream_loop", "8", "-i", "/tmp/answer.mp3", "-c", "copy", "-write_xing", "0", "-id3v2_version", "0", "/tmp/long.mp3");
++const longMp3 = fs.readFileSync("/tmp/long.mp3");
++const names = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync("backend/func2url.json", "utf8"))).map(([k, v]) => [new URL(v).pathname, k]));
++const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
++const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=/tmp/mic.wav"] });
++let failed = 0;
++const ok = (name, pass, info = "") => { if (!pass) failed++; console.log(pass ? "PASS" : "FAIL", name, info); };
++async function open(path, { role = "OWNER", said = ["Как дела с проектом"], speak = 200, mobile = false, long = false } = {}) {
++  const ctx = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: mobile, isMobile: mobile, permissions: ["microphone"] });
++  const page = await ctx.newPage(); const log = [], errors = []; let n = 0;
++  page.on("pageerror", (e) => errors.push(e.message.slice(0, 200)));
++  await page.addInitScript((r) => {
++    if (r) sessionStorage.setItem("atom-token", "a2.fixture-aaaaaaaaaaaaaaaaaaaaaaaa");
++    window.__ev = []; window.__browserVoice = 0; window.__decoded = 0;
++    const play = HTMLMediaElement.prototype.play;
++    HTMLMediaElement.prototype.play = function () { if (!this.__w) { this.__w = 1; for (const k of ["playing", "ended", "pause"]) this.addEventListener(k, () => { if (!this.src.startsWith("data:audio/wav")) window.__ev.push([k, performance.now()]); }); } return play.call(this); };
++    if (window.speechSynthesis) speechSynthesis.speak = () => { window.__browserVoice++; };
++    const d = BaseAudioContext.prototype.decodeAudioData; BaseAudioContext.prototype.decodeAudioData = function (...a) { window.__decoded++; return d.apply(this, a); };
++  }, role);
++  await page.route("https://functions.poehali.dev/**", async (route) => {
++    const u = new URL(route.request().url()), f = names[u.pathname], a = u.searchParams.get("action"), at = Date.now();
++    let b = { ok: true, items: [] };
++    if (a === "client_contract") b = { service: f, contract: "atom-8b1" };
++    if (a === "me") b = { user: { id: 1, email: "o@fixture.invalid", name: "Владелец", role, plan: "FREE", balance_kop: 0, bonus_kop: 0 }, perms: ["atom", "dashboard"] };
++    if (a === "voice_info") b = { service: "staff", revision: "atom-voice-inline-v1", tts_route: "media-async-v2", receipt_revision: "atom-voice-receipts-v1", playback: 1, site_speech_contract: "atom-site-speech-v2", home_cap_kop: 30000, voice_modes: 1 };
++    if (a === "budget_info") b = { service: "staff", revision: "atom-owner-budget-v2", memory: "atom-owner-memory-v2", tts: "speech-v2" };
++    if (a === "atom_voice_modes") b = { stt: "server", tts: "server" };
++    if (a === "atom_home") b = { voice: { autoplay: true, stt_model: "", tts_model: "", tts_voice: "Deep_Voice_Man" }, voice_modes: { stt: "server", tts: "server", budget_kop: null, spent_kop: 0 }, perms: ["atom"], day: {}, sessions: [], tz: "Europe/Moscow", updated_at: "", ai_ready: true, model: "", orb_style: "sphere", budget: null };
++    if (a === "atom_stt") { await new Promise((r) => setTimeout(r, 80)); b = { text: said[Math.min(n++, said.length - 1)] }; }
++    if (a === "atom_ask") { await new Promise((r) => setTimeout(r, 120)); b = { session_id: "s1", text: "Проект идёт по плану.", card: null, source: "model", model: "fixture", cost_kop: 0, ms: 1, tool: null }; }
++    if (a === "catalog_summary") b = { total: 0, working: 0, counts: {}, featured: [], faq: [], banner: null, orb_style: "sphere", living: { enabled: true, preset: 151, auto: false, interval: 35, speed: 1 }, content: {} };
++    if (a === "stt") b = { text: said[Math.min(n++, said.length - 1)] };
++    if (a === "quote") b = { free: true, model: "fixture", reserve_kop: 0, estimate_kop: 0, available_kop: 0, input_tag: "a".repeat(64) };
++    if (f === "chat" && a === "list") b = { chats: [] };
++    if (a === "summary") b = { plan: "FREE", balance_kop: 0, bonus_kop: 0, sub_credits_kop: 0, reserved_kop: 0, operations: [], payments: [] };
++    if (a === "send") b = { chat_id: 5, message: { id: 7, content: "Проект идёт по плану.", role: "assistant" } };
++    if (f === "generate" && a === "speak" || a === "tts") b = { url: "https://cdn.fixture.invalid/answer.mp3" };
++    log.push({ a, f, at, done: Date.now(), size: (route.request().postData() || "").length });
++    await route.fulfill({ status: role ? 200 : (["me"].includes(a) ? 401 : 200), headers: cors, contentType: "application/json", body: JSON.stringify(b) });
++  });
++  await page.route("**/api/atom/speak", async (route) => {
++    const at = Date.now(), body = route.request().postDataJSON(); await new Promise((r) => setTimeout(r, 100)); log.push({ a: "speak", at, done: Date.now(), session: !!body.session, text: body.text, surface: body.surface });
++    if (speak !== 200) return route.fulfill({ status: speak, headers: { "x-atom-speech-contract": "atom-site-speech-v2" }, contentType: "application/json", body: '{"error":"x"}' });
++    return route.fulfill({ status: 200, headers: { "x-atom-speech-contract": "atom-site-speech-v2", "x-atom-voice": "Deep_Voice_Man", "x-atom-speed": "0.94" }, contentType: "audio/mpeg", body: long ? longMp3 : mp3 });
++  });
++  await page.route("https://cdn.fixture.invalid/**", (route) => route.fulfill({ status: 200, contentType: "audio/mpeg", headers: cors, body: mp3 }));
++  await page.goto("http://localhost:5173" + path); await page.waitForTimeout(5000);
++  return { page, log, errors, close: () => ctx.close(), count: (a) => log.filter((x) => x.a === a).length };
++}
++const state = (p) => p.evaluate(() => [...document.querySelectorAll("[data-atom-hero] [data-atom-sphere],[data-atom-staff-hero] [data-atom-sphere],[data-atom-air] [data-atom-sphere]")].map((e) => e.dataset.prism)[0]);
++const until = async (fn, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
++
++for (const [name, path, sel, mobile] of [["главная ПК", "/", "[data-atom-hero]", false], ["главная телефон", "/", "[data-atom-hero]", true], ["/atom", "/atom", "[data-atom-hero]", false], ["Staff", "/staff/atom", "[data-atom-staff-hero]", false]]) {
++  const t = await open(path, { mobile });
++  try {
++    const btn = t.page.locator(sel).first(); await btn.waitFor({ timeout: 8000 });
++    ok(name + ": одна сфера, маленького шара нет", (await t.page.locator(sel).count()) === 1 && !(await t.page.locator("[data-atom-orb]").count()));
++    const tap = Date.now(); await (mobile ? btn.tap() : btn.click());
++    const heard = await until(async () => (await state(t.page)) === "listen", 4000);
++    ok(name + ": одно нажатие включает прослушивание", heard, Date.now() - tap + " мс");
++    const played = await until(async () => (await t.page.evaluate(() => window.__ev.some((e) => e[0] === "playing"))), 15000);
++    const g = (a) => t.log.find((x) => x.a === a) || {};
++    ok(name + ": VAD → STT → ответ → MP3 → playing", played, JSON.stringify({ "wav→stt": g("atom_stt").at - tap, stt: g("atom_stt").done - g("atom_stt").at, answer: g("atom_ask").done - g("atom_ask").at, tts: g("speak").done - g("speak").at, звук_байт: g("atom_stt").size }));
++    ok(name + ": вход передан, поверхность верная", g("speak").session && g("speak").surface === (path.startsWith("/staff") ? "staff" : "home"), g("speak").surface);
++    await until(async () => (await state(t.page)) === "talk", 1500);
++    await t.page.screenshot({ path: `/tmp/shots/voice-${name.replace(/[ /]/g, "_")}.png` });
++    ok(name + ": следующая реплика без нажатия", await until(() => t.count("atom_stt") >= 2, 15000));
++    ok(name + ": без голоса браузера, звук разобран", (await t.page.evaluate(() => window.__browserVoice === 0 && window.__decoded > 0)));
++    await btn.click({ force: true }).catch(() => {}); await t.page.waitForTimeout(1500); const before = t.log.length; await t.page.waitForTimeout(10000);
++    ok(name + ": повторное нажатие останавливает", !t.log.slice(before).some((x) => ["atom_stt", "atom_ask", "speak"].includes(x.a)), await state(t.page));
++    const q = t.count("speak"); ok(name + ": дублей нет", q <= t.count("atom_ask") && t.count("atom_ask") <= t.count("atom_stt"), JSON.stringify({ stt: t.count("atom_stt"), ask: t.count("atom_ask"), speak: q }));
++  } catch (e) { ok(name, false, e.message.slice(0, 200)); await t.page.screenshot({ path: `/tmp/shots/voice-fail.png` }); }
++  ok(name + ": ошибок страницы нет", !t.errors.length, t.errors.join("|")); await t.close();
++}
++{ // Локальные команды голосом: без модели и озвучки, образ меняется, слушаем дальше
++  const t = await open("/", { said: ["Стань котом", "Что я спрашивал в начале?", "стоп"] }); await t.page.locator("[data-atom-hero]").click();
++  ok("голосом «стань котом»: образ", await until(async () => (await state(t.page)) === "cat", 9000), await state(t.page));
++  ok("команды идут без модели и озвучки", await until(() => t.count("atom_stt") >= 3, 26000) && !t.count("atom_ask") && !t.count("speak")); await t.close();
++}
++{ const t = await open("/", { speak: 503 }); await t.page.locator("[data-atom-hero]").click(); await until(() => t.count("speak"), 12000); await t.page.waitForTimeout(12000);
++  ok("отказ MiniMax: ошибка видна, один запрос, браузер молчит", t.count("speak") === 1 && await t.page.evaluate(() => window.__browserVoice === 0), await t.page.locator("[data-orb-rail]").innerText()); await t.close(); }
++{ // Перебивание: фраза в микрофоне приходится на середину длинного ответа
++  const t = await open("/", { long: true }); await t.page.locator("[data-atom-hero]").click();
++  await until(() => t.page.evaluate(() => window.__ev.some((e) => e[0] === "playing")), 15000);
++  const again = await until(() => t.count("atom_stt") >= 2, 14000);
++  const ev = await t.page.evaluate(() => window.__ev.map((e) => e[0]));
++  ok("перебивание голосом: ответ остановлен, фраза распознана", again && ev[1] === "pause" && ev.indexOf("ended") < 0, ev.join()); await t.close();
++}
++for (const mobile of [false, true]) { // Голосовой экран клиента
++  const t = await open("/app/voice", { role: "CLIENT", mobile }), b = t.page.locator("[data-atom-air]").first();
++  await (mobile ? b.tap() : b.click());
++  const played = await until(() => t.page.evaluate(() => window.__ev.some((e) => e[0] === "playing")), 15000);
++  ok("/app/voice " + (mobile ? "телефон" : "ПК") + ": одно нажатие → ответ звучит → слушает дальше", played && await until(() => t.count("stt") >= 2, 15000), t.log.map((x) => x.a).filter((a) => ["stt", "quote", "send", "tts", "speak"].includes(a)).join());
++  ok("/app/voice: ошибок нет", !t.errors.length, t.errors.join()); await t.close();
++}
++{ // Быстрое переключение образов
++  const t = await open("/");
++  const r = await t.page.evaluate(async () => { const node = document.querySelector("[data-atom-hero] [data-atom-sphere]"), out = []; for (let i = 0; i < 40; i++) { const key = ["cat", "robot", "heart", "smile", "butterfly"][i % 5], s = performance.now(); window.dispatchEvent(new CustomEvent("atom:prism-cue", { detail: { key } })); while (node.dataset.prism !== key && performance.now() - s < 1000) await new Promise(requestAnimationFrame); out.push(performance.now() - s); } out.sort((a, b) => a - b); return { p50: Math.round(out[20]), p95: Math.round(out[37]), max: Math.round(out[39]) }; });
++  ok("40 быстрых переключений", r.p95 < 250, JSON.stringify(r) + " мс"); 
++  for (const k of ["cat", "smile", "robot", "butterfly"]) { await t.page.evaluate((key) => window.dispatchEvent(new CustomEvent("atom:prism-cue", { detail: { key } })), k); await t.page.waitForTimeout(1600); await t.page.locator("[data-atom-hero]").screenshot({ path: `/tmp/shots/form-${k}.png` }); }
++  await t.close(); }
++{ const t = await open("/", { role: "" }); ok("гость: платных вызовов нет", !t.count("speak") && !t.count("atom_stt") && (await t.page.locator("[data-atom-hero]").count()) === 1); await t.close(); }
++await browser.close(); console.log("провалов:", failed); process.exit(failed ? 1 : 0);
+diff --git a/tests/living/sphere.test.ts b/tests/living/sphere.test.ts
+index 648bd7e..6d26589 100644
+--- a/tests/living/sphere.test.ts
++++ b/tests/living/sphere.test.ts
+@@ -1,20 +1,21 @@
+ import { expect, test } from "bun:test";
+ import { readFileSync } from "node:fs";
+-import { SEQUENCE, buildFigures } from "../../src/atom/sphere/shapes";
++import { FORMS, prismCommand, statusForm } from "../../src/atom/sphere/atom-prism.mjs";
+ 
+-test("шесть фигур образца по порядку, все точки внутри стекла", async () => {
+-  expect([...SEQUENCE]).toEqual(["brain", "face", "robot", "galaxy", "star", "heart"]);
+-  const real = globalThis.fetch;
+-  for (const body of [readFileSync("public/atom-ai/living/shapes.bin"), null]) {
+-    globalThis.fetch = (async () => new Response(body, { status: body ? 200 : 404 })) as unknown as typeof fetch;
+-    const all = await buildFigures(3000);
+-    for (const k of SEQUENCE) {
+-      const { pos, col } = all[k];
+-      expect(pos.every(Number.isFinite) && col.every(Number.isFinite)).toBe(true);
+-      for (let i = 0; i < 3000; i++) expect(Math.hypot(pos[i * 4], pos[i * 4 + 1])).toBeLessThan(0.98);
+-    }
+-  }
+-  globalThis.fetch = real;
++test("команды образов локальны, задания на генерацию не перехватываются", () => {
++  for (const [q, key] of [["Атом, улыбнись!", "smile"], ["стань котом", "cat"], ["Покажи лицо", "face"], ["покажи сердце", "heart"], ["подмигни", "wink"], ["стань роботом", "robot"], ["вернись в сферу", "idle"]])
++    expect(prismCommand(q)).toBe(key as never);
++  for (const q of ["нарисуй кота", "сделай фото кота", "создай видео с сердцем", "покажи кота в космосе", "сделай сайт", "покажи прибыль"])
++    expect(prismCommand(q)).toBeNull();
++  expect(Object.keys(FORMS).length).toBeGreaterThanOrEqual(47);
++});
++
++test("состояния разговора и заданий дают свои образы", () => {
++  expect(statusForm("listening")).toBe("listen");
++  expect(statusForm("speaking")).toBe("talk");
++  expect(statusForm("idle", "quote")).toBe("confirm");
++  expect(statusForm("idle", "wait", "", "video")).toBe("video");
++  expect(statusForm("error")).toBe("error");
+ });
+ 
+ test("маленького плавающего шара нет ни на сайте, ни в Staff", () => {

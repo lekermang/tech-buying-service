@@ -40,17 +40,24 @@
   position: fixed;
   touch-action: none;
   z-index: 49;
-  --atom-side: 74px;
+  --atom-side: 62px;
   right: calc(env(safe-area-inset-right, 0px) + 10px);
   bottom: calc(env(safe-area-inset-bottom, 0px) + var(--atom-bottom, 80px));
   filter: drop-shadow(0 1px 3px #070d18);
 }
 .s24-orb--floating[aria-pressed="true"] {
-  --atom-side: 106px;
+  --atom-side: 96px;
 }
 .s24-orb--hero {
   --atom-side: clamp(128px, 38vw, 204px);
   margin: -8px auto 6px;
+}
+.s24-orb--brand {
+  --atom-side: clamp(220px, 42vw, 420px);
+  margin: 0 auto;
+}
+.s24-orb--studio {
+  --atom-side: clamp(132px, min(78vw, 48dvh), 416px);
 }
 .s24-orb[data-phase="listening"] canvas,
 .s24-orb[data-phase="starting"] canvas {
@@ -94,4 +101,15 @@ body:has([data-atom-offset="cookie"]) .s24-orb--floating {
 .s24-portrait .s24-orb--inline {
   width: 100%;
   max-height: 100%;
+}
+
+.atom-highlight { outline: 2px solid #56d8c4 !important; outline-offset: 4px; box-shadow: 0 0 28px #56d8c455 !important; }
+/* The bright rim projects outside the glass, within its own canvas.
+   Keep the earlier glass diameter (81.4% of the button) in the two Prism slots. */
+.s24-orb:is(.s24-orb--studio,.s24-orb--brand) canvas {
+  position: absolute;
+  width: 124%;
+  height: 124%;
+  max-width: none;
+  inset: -12%;
 }

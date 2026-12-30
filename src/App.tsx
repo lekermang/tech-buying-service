@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AtomHost } from "./atom/Host";
+import { AtomProvider } from "./atom/AtomProvider";
 import GrainOverlay from "@/components/fx/GrainOverlay";
 import FunReaction from "@/components/FunReaction";
 
@@ -36,6 +37,17 @@ const safeLazy = <P extends object>(factory: () => Promise<{ default: ComponentT
   );
 
 const Atom = safeLazy(() => import("./atom/Workspace"));
+const AtomLab = safeLazy(() => import("./atom/VisualLab"));
+const Reliseii = safeLazy(() => import("./pages/Reliseii"));
+const ReliseiiApp = safeLazy(() => import("./pages/ReliseiiApp"));
+const AtomDirection = safeLazy(() => import("./pages/AtomDirection"));
+const AtomGallery = safeLazy(() => import("./pages/AtomGallery"));
+const AtomTariffs = safeLazy(() => import("./pages/AtomTariffs"));
+const AtomCabinet = safeLazy(() => import("./pages/AtomCabinet"));
+const AtomSettings = safeLazy(() => import("./pages/AtomSettings"));
+const AtomReferral = safeLazy(() => import("./pages/AtomReferral"));
+const AtomOwner = safeLazy(() => import("./pages/AtomOwner"));
+const AtomPreview = safeLazy(() => import("./pages/AtomPreview"));
 const Index = safeLazy(() => import("./pages/Index"));
 const Admin = safeLazy(() => import("./pages/Admin"));
 const Cabinet = safeLazy(() => import("./pages/Cabinet"));
@@ -160,12 +172,24 @@ const App = () => {
       <Toaster />
       <Sonner />
       <FunReaction />
+      <AtomProvider>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AtomHost />
         <GrainOverlay />
         <Suspense fallback={null}>
           <Routes>
             <Route path="/atom" element={<Atom />} />
+            <Route path="/atom/lab" element={<AtomLab />} />
+            <Route path="/reliseii" element={<Reliseii />} />
+            <Route path="/reliseii/app" element={<ReliseiiApp />} />
+            <Route path="/reliseii/gallery" element={<AtomGallery />} />
+            <Route path="/reliseii/tariffs" element={<AtomTariffs />} />
+            <Route path="/reliseii/cabinet" element={<AtomCabinet />} />
+            <Route path="/reliseii/settings" element={<AtomSettings />} />
+            <Route path="/reliseii/referral" element={<AtomReferral />} />
+            <Route path="/reliseii/owner" element={<AtomOwner />} />
+            <Route path="/reliseii/preview" element={<AtomPreview />} />
+            <Route path="/reliseii/:direction" element={<AtomDirection />} />
             <Route path="/" element={<Index />} />
             <Route path="/TopGold" element={<Index goldOpen />} />
             <Route path="/admin" element={<Admin />} />
@@ -242,6 +266,7 @@ const App = () => {
           </Routes>
         </Suspense>
       </BrowserRouter>
+      </AtomProvider>
     </TooltipProvider>
   </QueryClientProvider>
   );

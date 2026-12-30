@@ -1,0 +1,33 @@
+/* ATOM AI identity. Scoped so shop pages keep gold/black. */
+.atom-brand {
+  --atom-deep-space: #050810;
+  --atom-midnight: #101B32;
+  --atom-intelligence-blue: #367EFF;
+  --atom-silver-light: #B9D7FF;
+  --atom-voice-energy: #FF8A42;
+  --atom-empathy: #56D8C4;
+  --atom-deep-mind: #9564F4;
+  --atom-premium-gold: #F5C96B;
+  --atom-pure-light: #F5F7FC;
+
+  --atom-bg: var(--atom-deep-space);
+  --atom-surface: var(--atom-midnight);
+  --atom-text: var(--atom-pure-light);
+  --atom-text-muted: var(--atom-silver-light);
+  --atom-accent: var(--atom-intelligence-blue);
+  --atom-focus: var(--atom-intelligence-blue);
+  --atom-radius: 16px;
+  --atom-radius-sm: 10px;
+  --atom-space-1: 4px;
+  --atom-space-2: 8px;
+  --atom-space-3: 12px;
+  --atom-space-4: 16px;
+  --atom-space-5: 24px;
+  --atom-space-6: 32px;
+  --atom-font: "Roboto", sans-serif;
+  --atom-display: "Oswald", sans-serif;
+
+  color: var(--atom-text);
+  background: var(--atom-bg);
+  font-family: var(--atom-font);
+}
