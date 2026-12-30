@@ -111,7 +111,9 @@ export class AtomRuntime {
     for (const fn of this.listeners) fn();
   }
   bindMemory() {
+    const previous = this.memory.account().id;
     this.memory.bindAccount();
+    if (previous !== this.memory.account().id) this.dna = loadDNA();
     try {
       if (typeof location !== "undefined") this.memory.setPath(location.pathname);
     } catch {
@@ -187,7 +189,7 @@ export class AtomRuntime {
     return this.view.execute(intent);
   };
   run(task: Task) {
-    if (!this.services.work || !this.view.allowed || this.view.path !== "/atom" || task.signal.aborted)
+    if (!this.services.work || !this.view.allowed || !["/atom", "/reliseii/app"].includes(this.view.path) || task.signal.aborted)
       throw new Error("unavailable");
     return this.services.work(task);
   }
@@ -242,9 +244,9 @@ export class AtomRuntime {
       command: (t) => (alive() ? this.local(t) : ""),
       context: () => (alive() ? this.context() : { section: "" }),
       conversation: () =>
-        alive() && this.view.path === "/atom" ? this.activePage()?.conversation?.() : undefined,
+        alive() && ["/atom", "/reliseii/app"].includes(this.view.path) ? this.activePage()?.conversation?.() : undefined,
       spoken: (question, reply) => {
-        if (alive() && this.view.path === "/atom") this.activePage()?.spoken?.(question, reply);
+        if (alive() && ["/atom", "/reliseii/app"].includes(this.view.path)) this.activePage()?.spoken?.(question, reply);
       },
       inputStart: () => {
         if (alive()) {

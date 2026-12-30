@@ -1,3 +1,4 @@
+import { resolveAccount } from "../memory/ConversationMemory.ts";
 export type PersonalDNA = {
   addressAs: string;
   style: "short" | "balanced" | "detailed";
@@ -15,7 +16,13 @@ export type PersonalDNA = {
   };
 };
 
-const KEY = "atom.dna.v10";
+const preferencesKey = (storage: MemoryStorage) => "atom.dna.v11." + resolveAccount(storage).id;
+const volatile = new Map<string,string>();
+const guestStorage = {
+  getItem: (key:string)=>volatile.get(key) ?? null,
+  setItem: (key:string, value:string)=>{volatile.set(key,value)},
+  removeItem: (key:string)=>{volatile.delete(key)},
+};
 
 export const DEFAULT_DNA: PersonalDNA = {
   addressAs: "",
@@ -32,7 +39,7 @@ export const DEFAULT_DNA: PersonalDNA = {
 
 export function loadDNA(storage: Storage | MemoryStorage = safeStorage()): PersonalDNA {
   try {
-    const raw = storage.getItem(KEY);
+    const raw = storage.getItem(preferencesKey(storage));
     if (!raw) return { ...DEFAULT_DNA, privacy: { ...DEFAULT_DNA.privacy } };
     return sanitize({ ...DEFAULT_DNA, ...JSON.parse(raw) });
   } catch {
@@ -43,15 +50,15 @@ export function loadDNA(storage: Storage | MemoryStorage = safeStorage()): Perso
 export function saveDNA(dna: PersonalDNA, storage: Storage | MemoryStorage = safeStorage()) {
   const clean = sanitize(dna);
   if (!clean.privacy.storePreferences) {
-    storage.removeItem(KEY);
+    storage.removeItem(preferencesKey(storage));
     return clean;
   }
-  storage.setItem(KEY, JSON.stringify(clean));
+  storage.setItem(preferencesKey(storage), JSON.stringify(clean));
   return clean;
 }
 
 export function clearDNA(storage: Storage | MemoryStorage = safeStorage()) {
-  storage.removeItem(KEY);
+  storage.removeItem(preferencesKey(storage));
 }
 
 export function dnaInstruction(dna: PersonalDNA) {
@@ -88,14 +95,7 @@ type MemoryStorage = { getItem(k: string): string | null; setItem(k: string, v: 
 
 function safeStorage(): MemoryStorage {
   try {
-    if (typeof localStorage !== "undefined") return localStorage;
-  } catch {
-    /* private mode */
-  }
-  const map = new Map<string, string>();
-  return {
-    getItem: (k) => map.get(k) ?? null,
-    setItem: (k, v) => void map.set(k, v),
-    removeItem: (k) => void map.delete(k),
-  };
+    if (typeof localStorage !== "undefined" && resolveAccount(localStorage).kind !== "guest") return localStorage;
+  } catch { /* Сеанс без постоянного хранилища */ }
+  return guestStorage;
 }

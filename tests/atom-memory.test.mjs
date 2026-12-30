@@ -186,3 +186,14 @@ test("уточнение о начале не становится первым 
   assert.equal(new ConversationMemory(options).firstUser(),null);
   assert.equal(new ConversationMemory({...options,projectId:"2"}).firstUser()?.text,"План");
 });
+
+test("смена учётной записи разделяет имена и предпочтения",async()=>{
+ const {saveDNA,loadDNA,clearDNA}=await import("../src/atom/personality/PersonalDNA.ts");
+ const store=memStore({client_token:"client-test-a"});
+ saveDNA({...loadDNA(store),addressAs:"Тест"},store);
+ store.setItem("client_token","client-test-b");
+ assert.equal(loadDNA(store).addressAs,"");
+ clearDNA(store);
+ store.setItem("client_token","client-test-a");
+ assert.equal(loadDNA(store).addressAs,"Тест");
+});
