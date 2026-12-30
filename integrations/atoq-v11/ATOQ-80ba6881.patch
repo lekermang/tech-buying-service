@@ -1,0 +1,1027 @@
+diff --git a/backend/staff/index.py b/backend/staff/index.py
+index 211d2cc..128f426 100644
+--- a/backend/staff/index.py
++++ b/backend/staff/index.py
+@@ -1255,7 +1255,7 @@ def handler(event: dict, context) -> dict:
+     elif method=='GET' and action=='voice_info':
+         result=resp(200,{'service':'staff','revision':'atom-voice-inline-v1','tts_route':'media-async-v2','receipt_revision':'atom-voice-receipts-v1','playback':1,'site_speech_contract':SITE_SPEECH_CONTRACT,'home_cap_kop':B.HOME_CAP_KOP,'voice_modes':1})
+     elif method=='GET' and action=='budget_info':
+-        result=resp(200,{'service':'staff','revision':B.REVISION,'memory':M.REVISION,'tts':B.TTS_TRANSPORT})
++        result=resp(200,{'service':'staff','revision':B.REVISION,'memory':M.REVISION,'tts':B.TTS_TRANSPORT,'staff_cap_kop':B.DAY_CAP_KOP})
+     elif method=='GET' and action=='sample_info':
+         result=resp(200,{'service':'staff','revision':'atom-samples-v1'})
+     elif method=='GET' and action=='atom_attach_info':
+diff --git a/src/atom/sphere/AtomSphere.tsx b/src/atom/sphere/AtomSphere.tsx
+index 704b900..72e1fe2 100644
+--- a/src/atom/sphere/AtomSphere.tsx
++++ b/src/atom/sphere/AtomSphere.tsx
+@@ -18,6 +18,8 @@ type Props = {
+   phase?: string;
+   answer?: string;
+   kind?: string;
++  /** Готовое изображение аккаунта: рисуется частицами внутри сферы. */
++  picture?: string | null;
+ };
+ const STATE: Partial<Record<OrbState, LivingState>> = { processing: "thinking", interrupted: "idle" };
+ const PLAIN: LivingLook = { variant: DEFAULT_ORB_VARIANT, expression: "neutral", speed: 1, frozen: false, auto: false, image: null };
+@@ -37,7 +39,7 @@ function resting(look?: LivingLook | null): PrismKey | null {
+ }
+ 
+ /** One canvas per existing slot. This component never opens a microphone or sends a request. */
+-const AtomSphere = ({ state = "idle", level = 0, look, className, phase, answer, kind }: Props) => {
++const AtomSphere = ({ state = "idle", level = 0, look, className, phase, answer, kind, picture }: Props) => {
+   const node = useRef<HTMLDivElement>(null);
+   const canvas = useRef<HTMLCanvasElement>(null);
+   const host = useRef<PrismHost | null>(null);
+@@ -48,9 +50,15 @@ const AtomSphere = ({ state = "idle", level = 0, look, className, phase, answer,
+   const frozen = calm || !!look?.frozen;
+   const live = STATE[state] || (state as LivingState);
+   const rest = resting(look);
+-  const status = statusForm(state, phase, answer, kind);
+-  const priority = !!phase || (!!answer && answer !== "idle") || ["error","executing","success","interrupted"].includes(state);
+-  const prompt = priority ? null : signal;
++  const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
++  // A finished card may stay open while the conversation goes on.
++  const talking = ["listening", "thinking", "speaking"].includes(state);
++  const stage = phase === "result" && talking ? undefined : phase;
++  const status = statusForm(state, stage, answer, kind);
++  const priority = (!!stage && stage !== "result") || (!!answer && answer !== "idle") || ["error","executing","success","interrupted"].includes(state);
++  const moodless = rest !== "idle" || !!stage || !["speaking", "idle"].includes(state);
++  const prompt = priority || (signal?.mood && moodless) ? null : signal;
++  const shown = stage === "result" && !prompt ? photo : null;
+   const key = prompt?.key ?? (status === "idle" ? rest : status);
+   const old = failed || !key;
+   const target = phase === "photo" ? guide : prompt?.target;
+@@ -58,16 +66,20 @@ const AtomSphere = ({ state = "idle", level = 0, look, className, phase, answer,
+   useEffect(() => {
+     const sync = () => setCalm(document.documentElement.classList.contains("atom-reduce-motion"));
+     let timer: number | undefined;
+-    function clear() { window.clearTimeout(timer); setSignal(null); }
++    let explicit = false;
++    function clear() { window.clearTimeout(timer); explicit = false; setSignal(null); }
+     function onEvent(e: Event) {
+       // Ignore decorative copies such as the install page illustration.
+       if (!node.current?.closest("[data-atom-hero],[data-atom-air],[data-atom-staff-hero]")) return;
+       const detail = (e as CustomEvent<PrismSignal>).detail;
+       if (!detail || !Object.hasOwn(FORMS, detail.key) || detail.key === "picture") return;
++      // An explicit "стань котом" wins over an automatic reaction.
++      if (detail.mood && explicit) return;
+       clear();
+       if (detail.key !== "idle") {
++        explicit = !detail.mood;
+         setSignal(detail);
+-        timer = window.setTimeout(clear, detail.key === "point" ? 2800 : 5500);
++        timer = window.setTimeout(clear, detail.mood || detail.key === "point" ? 2800 : 5500);
+       }
+     }
+     sync();
+@@ -83,6 +95,16 @@ const AtomSphere = ({ state = "idle", level = 0, look, className, phase, answer,
+       document.removeEventListener("visibilitychange", clear);
+     };
+   }, []);
++  useEffect(() => {
++    if (!picture) return;
++    let live = true;
++    const img = new Image();
++    img.crossOrigin = "anonymous";
++    img.referrerPolicy = "no-referrer";
++    img.onload = () => { if (live) setPhoto(img); };
++    img.src = picture;
++    return () => { live = false; setPhoto(null); host.current?.forget(); };
++  }, [picture]);
+   useEffect(() => {
+     if (phase !== "photo") { setGuide(null); return; }
+     const timer = window.setTimeout(() => {
+@@ -118,13 +140,15 @@ const AtomSphere = ({ state = "idle", level = 0, look, className, phase, answer,
+         window.removeEventListener("scroll", point, true);
+       };
+     }
++    // A picture from a host without CORS cannot be sampled: keep the ready sign, the card still shows it.
++    try { if (shown && p.image(shown)) return; } catch { /* ready sign below */ }
+     p.set(key, { duration: state === "listening" || state === "speaking" ? 0.64 : 0.96 });
+-  }, [old, key, state, target, frozen, look?.speed]);
++  }, [old, key, state, target, frozen, look?.speed, shown]);
+   useEffect(() => { host.current?.level(level); }, [old, level]);
+ 
+   return (
+     <div ref={node} aria-hidden data-atom-sphere={old ? "custom" : "main"} data-state={live}
+-      data-prism={old ? undefined : target ? "point" : key} className={cn("atom-sphere", className)}>
++      data-prism={old ? undefined : target ? "point" : shown ? "picture" : key} className={cn("atom-sphere", className)}>
+       {old ? <>
+         <span className="atom-sphere-glow"><i /></span>
+         <span className="atom-sphere-glass">
+diff --git a/src/atom/sphere/signals.ts b/src/atom/sphere/signals.ts
+index 68aa454..20c7199 100644
+--- a/src/atom/sphere/signals.ts
++++ b/src/atom/sphere/signals.ts
+@@ -1,11 +1,11 @@
+ import { FORMS, prismCommand, type PrismKey } from "./atom-prism.mjs";
+ 
+-export type PrismSignal = { key: PrismKey; target?: HTMLElement };
++export type PrismSignal = { key: PrismKey; target?: HTMLElement; mood?: boolean };
+ export const PRISM_EVENT = "atom:prism-cue";
+ 
+-export function signalPrism(key: PrismKey, target?: HTMLElement) {
++export function signalPrism(key: PrismKey, target?: HTMLElement, mood = false) {
+   if (typeof window !== "undefined") {
+-    window.dispatchEvent(new CustomEvent<PrismSignal>(PRISM_EVENT, { detail: { key, target } }));
++    window.dispatchEvent(new CustomEvent<PrismSignal>(PRISM_EVENT, { detail: { key, target, mood } }));
+   }
+ }
+ export function localPrism(text: string): string | null {
+@@ -30,3 +30,21 @@ export function localPrism(text: string): string | null {
+   if (key === "wink") return "Подмигиваю!";
+   return "Показываю образ «" + FORMS[key] + "».";
+ }
++
++const has = (text: string, words: string) => new RegExp("(?<!\\p{L})(?:" + words + ")", "iu").test(text);
++/** Короткая реакция на успешный ответ. Только по словам реплики: без запроса к модели. null — спокойный ответ. */
++export function moodOf(question: string, answer: string): PrismKey | null {
++  const q = question.replace(/ё/g, "е"), a = answer.replace(/ё/g, "е");
++  if (has(q, "устал|груст|тяжело|плохо мне|мне плохо|мне страшно|переживаю|обидно|одиноко|болею|не справляюсь")) return "heart";
++  if (has(a, "не удалось|ошибк|убыт|к сожалению|не могу|не получилось|недоступн|опасн|срочно")) return null;
++  if (has(q, "спасибо|благодарю|ты молодец|ты лучший")) return "heart";
++  if (has(q, "пошути|шутк|анекдот|рассмеши") || has(a, "шучу|шутка")) return "wink";
++  if (has(a, "ого|вау|невероятн|удивительн|неожиданн|рекорд")) return "wow";
++  if (has(a, "поздравля|ура(?!\\p{L})|получилось|отличная новость|отличный результат|горжусь")) return "joy";
++  if (has(q, "привет|здравствуй|добр(?:ый|ое|ой) (?:день|утро|вечер)") || has(a, "рад(?:а)? (?:помочь|вас|тебя)|отлично|прекрасно|с удовольствием")) return "smile";
++  return null;
++}
++export function signalMood(question: string, answer: string) {
++  const key = moodOf(question, answer);
++  if (key) signalPrism(key, undefined, true);
++}
+diff --git a/src/components/app/VoiceMode.tsx b/src/components/app/VoiceMode.tsx
+index d1f4baa..31a9a42 100644
+--- a/src/components/app/VoiceMode.tsx
++++ b/src/components/app/VoiceMode.tsx
+@@ -1,4 +1,4 @@
+-import { localPrism, signalPrism } from "@/atom/sphere/signals";
++import { localPrism, signalMood, signalPrism } from "@/atom/sphere/signals";
+ import { emptyMemory, isRecallQuestion, memorable, recallAnswer } from "@/atom/memory/memory";
+ import { depthReceipt } from "./chat-depth";
+ import { mediaIntent, specialIntent } from "@/lib/api";
+@@ -200,7 +200,9 @@ const VoiceMode = () => {
+       setAnswer(r.message.content);
+       setState("SPEAKING");
+       const url = await speak.play(r.message.id, null, () => afterSpeech(turn));
+-      if (!url && turn === turnRef.current) setState("IDLE");
++      if (turn !== turnRef.current) return;
++      if (url) signalMood(text, r.message.content);
++      else setState("IDLE");
+     } catch (e) {
+       if (turn !== turnRef.current) return;
+       setError(e instanceof Error ? e.message : "Ошибка");
+diff --git a/src/components/assistant/AtomAssistantDock.tsx b/src/components/assistant/AtomAssistantDock.tsx
+index 6a98ba3..5e4cb87 100644
+--- a/src/components/assistant/AtomAssistantDock.tsx
++++ b/src/components/assistant/AtomAssistantDock.tsx
+@@ -1,4 +1,4 @@
+-import { localPrism, signalPrism } from "@/atom/sphere/signals";
++import { localPrism, signalMood, signalPrism } from "@/atom/sphere/signals";
+ import { openFeedback } from "@/lib/feedback";
+ import {
+   useCallback,
+@@ -12,7 +12,7 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
+ import type { OrbState } from "@/components/atom/AtomOrb";
+ import { useVoiceInput } from "@/hooks/use-voice-input";
+ import { useBrowserSpeech } from "@/hooks/use-browser-speech";
+-import { orbPlan, useOrbTask, OrbTaskStrip } from "./OrbTask";
++import { orbPlan, useOrbTask, OrbTaskStrip, wantsLastImage } from "./OrbTask";
+ import { OrbRail, badge } from "./OrbRail";
+ import { quoteLabel } from "./use-orb-answer";
+ import { api, begin, getToken } from "@/lib/api";
+@@ -122,7 +122,7 @@ const AtomAssistantDock = ({ bridge }: { bridge: HeroBridge }) => {
+   const [allowed, setAllowed] = useState(false);
+   const speech = useBrowserSpeech();
+   const sayRef = useRef<(t: string) => void>(() => undefined);
+-  const orbAnswer = useOrbAnswer({ reply: (t) => sayRef.current(t) });
++  const orbAnswer = useOrbAnswer({ reply: (t) => { sayRef.current(t); signalMood("", t); } });
+   const orbCancel = orbAnswer.cancel;
+   const orbForget = orbAnswer.forget;
+   const sendRef = useRef<(t: string) => void>(() => undefined);
+@@ -642,6 +642,11 @@ const AtomAssistantDock = ({ bridge }: { bridge: HeroBridge }) => {
+         );
+         return;
+       }
++      if (wantsLastImage(text)) {
++        if (!getToken()) say("Войдите в кабинет, чтобы открыть свои изображения.");
++        else flow.last();
++        return;
++      }
+       const plan = getToken() && orbPlan(text, chosen.current?.id);
+       if (plan && chosen.current && chosen.current.type !== plan.kind) {
+         say(
+@@ -975,6 +980,7 @@ const AtomAssistantDock = ({ bridge }: { bridge: HeroBridge }) => {
+                 phase={flow.task?.phase}
+                 answer={orbAnswer.view.state}
+                 kind={flow.visualKind}
++                picture={flow.picture}
+                 level={level}
+                 className="pointer-events-none w-full"
+               />
+diff --git a/src/components/assistant/AtomAssistantProvider.tsx b/src/components/assistant/AtomAssistantProvider.tsx
+index 8c79ce7..8d355e0 100644
+--- a/src/components/assistant/AtomAssistantProvider.tsx
++++ b/src/components/assistant/AtomAssistantProvider.tsx
+@@ -1,9 +1,11 @@
+-import { lazy, Suspense, useState, useEffect, useMemo, type ReactNode } from "react";
++import { lazy, Suspense, useState, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+ import { ASSISTANT_ENABLED } from "@/lib/atom-assistant";
+ import { HeroBridgeContext, createHeroBridge } from "./hero-signal";
+ import AtomAssistantDock from "./AtomAssistantDock";
++import { createPortal } from "react-dom";
++import AtomSphere from "@/atom/sphere/AtomSphere";
+ import { useRouterState } from "@tanstack/react-router";
+-import { api, getToken, preferences } from "@/lib/api";
++import { ApiError, api, getToken, preferences } from "@/lib/api";
+ import { homeVoiceReady } from "@/lib/home-voice-budget";
+ 
+ const OwnerHome = lazy(() => import("./OwnerHome"));
+@@ -24,16 +26,30 @@ function useAtomShown() {
+   return shown;
+ }
+ 
++/** Сфера, пока выясняется, чей это вход. Нажатие запоминается и передаётся единственному помощнику. */
++function WaitingSphere({ bridge, tapped, onTap }: { bridge: ReturnType<typeof createHeroBridge>; tapped: boolean; onTap: () => void }) {
++  const anchor = useSyncExternalStore(bridge.subscribe, bridge.anchor, () => null);
++  return anchor && createPortal(
++    <button type="button" data-atom-waiting aria-label="Говорить с Атомом" aria-busy={tapped} onClick={onTap}
++      className="relative block aspect-square w-[var(--atom-size,min(48vw,198px))] shrink-0 touch-manipulation select-none rounded-full sm:w-[var(--atom-size,clamp(210px,28vh,288px))]">
++      <AtomSphere state={tapped ? "thinking" : "idle"} className="pointer-events-none w-full" />
++    </button>, anchor);
++}
++
+ function SiteDock({ bridge }: { bridge: ReturnType<typeof createHeroBridge> }) {
+   const path = useRouterState({ select: state => state.location.pathname });
+   const talkPage = path === "/" || path.replace(/\/$/, "") === "/atom";
+   const shown = useAtomShown();
+   const [ownerId, setOwnerId] = useState<number | null>(null);
++  const [resolved, setResolved] = useState(false);
++  const [tapped, setTapped] = useState(false);
+   const [unconfirmed, setUnconfirmed] = useState(false);
+   const [dismissed, setDismissed] = useState(false);
+   useEffect(() => {
+     let pending: AbortController | undefined;
+     let known = "";
++    let owner = false;
++    const limit = window.setTimeout(() => setResolved(true), 12000);
+     const check = () => {
+       pending?.abort();
+       pending = new AbortController();
+@@ -43,6 +59,9 @@ function SiteDock({ bridge }: { bridge: ReturnType<typeof createHeroBridge> }) {
+         setOwnerId(null);
+         setUnconfirmed(false);
+         setDismissed(false);
++        owner = false;
++        setTapped(false);
++        setResolved(!token || !talkPage);
+       }
+       known = token;
+       if (!token || !talkPage) return;
+@@ -52,29 +71,49 @@ function SiteDock({ bridge }: { bridge: ReturnType<typeof createHeroBridge> }) {
+         if (user.role !== "OWNER") {
+           setOwnerId(null);
+           setUnconfirmed(false);
++          setResolved(true);
+           return;
+         }
+-        const ready = await homeVoiceReady(signal);
++        // Read-only markers: one more try covers a cold start. A confirmed session is not
++        // dropped on focus: the speech route and Staff check limits before every paid call.
++        const ready = owner || await homeVoiceReady(signal) || (valid() && await homeVoiceReady(signal));
+         if (!valid()) return;
++        owner = ready;
++        setResolved(true);
+         setOwnerId(ready ? user.id : null);
+         setUnconfirmed(!ready);
+         if (ready) setDismissed(false);
+-      }).catch(() => {
+-        if (valid()) {
+-          setOwnerId(null);
+-          setUnconfirmed(false);
+-        }
++      }).catch((e) => {
++        if (!valid() || (owner && !(e instanceof ApiError && [401, 403].includes(e.status)))) return;
++        owner = false;
++        setResolved(true);
++        setOwnerId(null);
++        setUnconfirmed(false);
+       });
+     };
+     check();
+     window.addEventListener("atom-auth-change", check);
+     window.addEventListener("focus", check);
+     return () => {
++      window.clearTimeout(limit);
+       pending?.abort();
+       window.removeEventListener("atom-auth-change", check);
+       window.removeEventListener("focus", check);
+     };
+   }, [talkPage]);
++  useEffect(() => {
++    if (!resolved || !tapped) return;
++    const until = Date.now() + 6000;
++    const timer = window.setInterval(() => {
++      const hero = document.querySelector<HTMLElement>("[data-atom-hero]");
++      if (!hero && Date.now() < until) return;
++      window.clearInterval(timer);
++      setTapped(false);
++      if (!document.hidden) hero?.click();
++    }, 60);
++    return () => window.clearInterval(timer);
++  }, [resolved, tapped]);
++  if (talkPage && !resolved && shown) return <WaitingSphere bridge={bridge} tapped={tapped} onTap={() => setTapped(true)} />;
+   if (talkPage && ownerId !== null) return (
+     <Suspense fallback={null}><OwnerHome key={ownerId} /></Suspense>
+   );
+diff --git a/src/components/assistant/OrbTask.tsx b/src/components/assistant/OrbTask.tsx
+index e2594cf..d9dc937 100644
+--- a/src/components/assistant/OrbTask.tsx
++++ b/src/components/assistant/OrbTask.tsx
+@@ -1,4 +1,5 @@
+ import { preparePhoto } from "@/lib/prepare-photo";
++import { saveGeneration } from "@/lib/save-result";
+ import { receiptScope } from "@/lib/receipt-scope";
+ import { useCallback, useEffect, useRef, useState } from "react";
+ import {
+@@ -24,9 +25,13 @@ type Task =
+   | { phase: "photo"; plan: Plan }
+   | { phase: "wait"; message: string; submitted?: boolean }
+   | { phase: "quote"; plan: Plan; estimate: Quote; key: string; at: number }
+-  | { phase: "result"; item: Generation }
++  | { phase: "result"; item: Generation; saved?: boolean }
+   | { phase: "error"; message: string; history?: boolean; plan?: Plan; verify?: boolean };
+ 
++/** «Покажи последнюю картинку»: готовый результат своего аккаунта, без сметы и запуска. */
++export const wantsLastImage = (text: string) =>
++  /^(?:атом[,!.\s]+)?(?:пожалуйста[,\s]+)?(?:покажи|открой|верни)\s+(?:мне\s+)?(?:(?:мо[юеё]|мой)\s+)?(?:последн(?:юю|ее|ий)|готов(?:ую|ое))\s+(?:мо[юеё]\s+)?(?:картинку|изображение|фото|фотографию|рисунок)[.!?\s]*$/iu.test(text.trim());
++
+ export function orbPlan(text: string, model?: string): Plan | null {
+   const request = text.trim().replace(/^атом[,!.\s]+/iu, "");
+   const ad =
+@@ -225,6 +230,21 @@ export function useOrbTask(enabled = true, area: "public" | "home" | "staff" = "
+       document.removeEventListener("visibilitychange", visibility);
+     };
+   }, [area, cancel, enabled, observe, show]);
++  /** Read-only. Shows the newest finished image of the signed-in account. */
++  function last() {
++    if (!enabled || document.hidden || (current.current && current.current.phase !== "result") || !getToken()) return false;
++    session.current = getToken();
++    setVisualKind("image");
++    const id = ++seq.current;
++    show({ phase: "wait", message: "Ищу ваше последнее изображение…" });
++    void bounded(api.generations("image"), 12000).then(({ items }) => {
++      if (!live(id)) return;
++      const item = items.find((x) => x.kind === "image" && x.status === "done" && resultUrl(x.result_url));
++      show(item ? { phase: "result", item: { ...item, result_url: resultUrl(item.result_url) }, saved: true }
++        : { phase: "error", message: "Готовых изображений в вашем аккаунте пока нет." });
++    }, () => { if (live(id)) show({ phase: "error", message: "Не удалось открыть историю изображений. Списаний не было." }); });
++    return true;
++  }
+   async function quote(p: Plan, id: number) {
+     if (!live(id) || (p.needsPhoto && !p.ref)) return;
+     show({ phase: "wait", message: "Подбираю модель и проверяю стоимость…" });
+@@ -250,7 +270,7 @@ export function useOrbTask(enabled = true, area: "public" | "home" | "staff" = "
+     }
+   }
+   function begin(p: Plan) {
+-    if (!enabled || document.hidden || current.current || !getToken()) return false;
++    if (!enabled || document.hidden || (current.current && current.current.phase !== "result") || !getToken()) return false;
+     session.current = getToken();
+     setVisualKind(p.kind);
+     const id = ++seq.current;
+@@ -347,7 +367,9 @@ export function useOrbTask(enabled = true, area: "public" | "home" | "staff" = "
+       }
+     }
+   }
+-  return { task, visualKind: task ? visualKind : "", begin, cancel, dismiss, verify, confirm, upload, review };
++  return { task, visualKind: task ? visualKind : "",
++    picture: task?.phase === "result" && task.item.kind === "image" ? task.item.result_url : null,
++    begin, last, cancel, dismiss, verify, confirm, upload, review };
+ }
+ 
+ export function OrbTaskStrip({
+@@ -356,6 +378,9 @@ export function OrbTaskStrip({
+   flow: ReturnType<typeof useOrbTask>;
+ }) {
+   const t = flow.task;
++  const [saving, setSaving] = useState("");
++  const resultId = t?.phase === "result" ? t.item.id : "";
++  useEffect(() => setSaving(""), [resultId]);
+   if (!t) return null;
+   const btn =
+     "inline-flex min-h-10 items-center rounded-full bg-primary px-4 font-medium text-primary-foreground disabled:opacity-50";
+@@ -438,27 +463,31 @@ export function OrbTaskStrip({
+       )}
+       {t.phase === "result" && (
+         <>
+-          <p>Готово · {money(t.item.charged_kop)}</p>
++          <p>{t.saved ? "Ваше последнее изображение · без списания" : "Готово · " + money(t.item.charged_kop)}</p>
+           {t.item.result_text && <p>{t.item.result_text}</p>}
+           {t.item.result_url?.startsWith("https://") && (
+             <>
+               {t.item.kind === "image" && (
+                 <img
++                  data-orb-preview
+                   className="my-2 max-h-40 rounded-xl"
+                   src={t.item.result_url}
+                   referrerPolicy="no-referrer"
+                   alt="Результат обработки"
+                 />
+               )}
+-              <a
+-                className="underline"
+-                href={t.item.result_url}
+-                download
+-                target="_blank"
+-                rel="noreferrer"
++              <button
++                type="button"
++                className={btn}
++                disabled={saving === "wait"}
++                onClick={() => {
++                  setSaving("wait");
++                  void saveGeneration(resultId).then((r) => setSaving(r.ok ? "" : r.error));
++                }}
+               >
+-                Скачать
+-              </a>
++                {saving === "wait" ? "Готовлю файл…" : "Скачать"}
++              </button>
++              {saving && saving !== "wait" && <p role="alert" className="mt-1">{saving}</p>}
+             </>
+           )}
+         </>
+diff --git a/src/components/atom/Hero.tsx b/src/components/atom/Hero.tsx
+index 31a23c5..e82f4be 100644
+--- a/src/components/atom/Hero.tsx
++++ b/src/components/atom/Hero.tsx
+@@ -1,3 +1,4 @@
++import { prismCommand } from "@/atom/sphere/atom-prism.mjs";
+ import { localPrism } from "@/atom/sphere/signals";
+ import { mediaIntent, specialIntent } from "@/lib/api";
+ import { SiteExample as Demo } from "@/components/app/ChatView";
+@@ -57,9 +58,11 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+   draft.current = { kind, value };
+   const input = useRef<HTMLTextAreaElement>(null);
+   const file = useRef<HTMLInputElement>(null);
++  const orb = useRef<HTMLDivElement>(null);
+   const nav = useNavigate();
+   const voice = useVoiceInput(setValue);
+   const listening = voice.status === "listening";
++  const form = kind === "chat" ? prismCommand(value) : null;
+   const bridge = useHeroBridge();
+   const orbState = listening ? "listening" : value ? "thinking" : "idle";
+   const limit =
+@@ -101,6 +104,29 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+     field.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+     window.setTimeout(() => field.focus({ preventScroll: true }), 350);
+   };
++  /** Образ виден только на сфере: если она скрыта или обрезана, возвращаем её под шапку. */
++  const revealOrb = () => {
++    const place = () => {
++      const sphere = orb.current?.querySelector("[data-atom-sphere]") ?? orb.current;
++      if (!sphere) return null;
++      const box = sphere.getBoundingClientRect();
++      const head = document.querySelector(".home-header")?.getBoundingClientRect().bottom ?? 0;
++      const view = window.visualViewport;
++      const top = Math.max(head, view?.offsetTop ?? 0);
++      const bottom = view ? view.offsetTop + view.height : window.innerHeight;
++      return { seen: box.top >= top - 1 && box.bottom <= bottom, y: window.scrollY + box.top - head - 12 };
++    };
++    if (place()?.seen !== false) return;
++    if (window.matchMedia("(pointer: coarse)").matches) input.current?.blur();
++    window.requestAnimationFrame(() => {
++      const at = place();
++      if (!at || at.seen) return;
++      const calm =
++        window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
++        document.documentElement.classList.contains("atom-reduce-motion");
++      window.scrollTo({ top: Math.max(0, at.y), behavior: calm ? "instant" : "smooth" });
++    });
++  };
+   const go = () => {
+     if (!value.trim() && kind === "site") {
+       document
+@@ -117,6 +143,7 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+     if (kind === "chat" && localPrism(value)) {
+       setValue("");
+       warn("");
++      if (form) revealOrb();
+       return;
+     }
+     try {
+@@ -136,7 +163,7 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+       <div className="home-wrap">
+         <div className="grid items-start gap-8 lg:grid-cols-[52fr_48fr] lg:gap-10 xl:gap-14">
+           <div className="min-w-0">
+-            <div className="home-hero-orb">
++            <div ref={orb} className="home-hero-orb max-sm:pt-2">
+               <HeroAtomSlot state={orbState} level={voice.level} />
+             </div>
+             {content?.hero_slogan && (
+@@ -278,7 +305,9 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+                   >
+                     {kind === "site" && !value.trim()
+                       ? "Открыть пример"
+-                      : "Продолжить"}
++                      : form
++                        ? "Показать"
++                        : "Продолжить"}
+                     <Icon name="ArrowUpRight" size={18} />
+                   </button>
+                 )}
+@@ -295,9 +324,11 @@ const Hero = ({ content }: { content?: CatalogSummary["content"] }) => {
+                   voice.error ||
+                   (kind === "site"
+                     ? "Одностраничный сайт с предпросмотром и выгрузкой HTML"
+-                    : value.trim()
+-                      ? "Переход ничего не запускает. Стоимость покажем до запуска, списание — только после вашего подтверждения."
+-                      : "Бесплатно доступен пример ниже. Перед генерацией покажем стоимость и попросим подтвердить.")}
++                    : form
++                      ? "Атом покажет образ бесплатно, без входа"
++                      : value.trim()
++                        ? "Переход ничего не запускает. Стоимость покажем до запуска, списание — только после вашего подтверждения."
++                        : "Бесплатно доступен пример ниже. Перед генерацией покажем стоимость и попросим подтвердить.")}
+               {undo && (
+                 <>
+                   {" "}
+diff --git a/src/components/staff/atom/AtomDock.tsx b/src/components/staff/atom/AtomDock.tsx
+index 241b10c..9329999 100644
+--- a/src/components/staff/atom/AtomDock.tsx
++++ b/src/components/staff/atom/AtomDock.tsx
+@@ -149,7 +149,7 @@ const AtomDock = () => {
+           </section>
+         )}
+         <OrbTaskStrip flow={flow} />
+-        {!flow.task &&
++        {(!flow.task || flow.task.phase === "result") &&
+           !accessOpen &&
+           (active ||
+             controls ||
+@@ -213,6 +213,7 @@ const AtomDock = () => {
+                 state={state}
+                 phase={flow.task?.phase}
+                 kind={flow.visualKind}
++                picture={flow.picture}
+                 level={mic.level}
+                 className="pointer-events-none w-full"
+               />
+diff --git a/src/components/staff/atom/AtomPage.tsx b/src/components/staff/atom/AtomPage.tsx
+index 5550b25..6cc8cdf 100644
+--- a/src/components/staff/atom/AtomPage.tsx
++++ b/src/components/staff/atom/AtomPage.tsx
+@@ -146,10 +146,11 @@ const Dialog = () => {
+           >
+             <AtomSphere
+               state={mic.listening ? "listening" : state}
+-              level={mic.listening ? mic.level : level}
++              level={mic.level}
+               look={living.look}
+               phase={flow.task?.phase}
+               kind={flow.visualKind}
++              picture={flow.picture}
+               className="pointer-events-none w-full"
+             />
+           </button>
+diff --git a/src/components/staff/atom/AtomSession.tsx b/src/components/staff/atom/AtomSession.tsx
+index 5292094..687d06b 100644
+--- a/src/components/staff/atom/AtomSession.tsx
++++ b/src/components/staff/atom/AtomSession.tsx
+@@ -1,4 +1,4 @@
+-import { localPrism, signalPrism } from "@/atom/sphere/signals";
++import { localPrism, moodOf, signalPrism } from "@/atom/sphere/signals";
+ import { emptyMemory, isRecallQuestion, memorable, recallAnswer } from "@/atom/memory/memory";
+ import {
+   financeCommand,
+@@ -347,7 +347,7 @@ export const useAtom = () => {
+   return c;
+ };
+ 
+-import { useOrbTask, orbPlan } from "@/components/assistant/OrbTask";
++import { useOrbTask, orbPlan, wantsLastImage } from "@/components/assistant/OrbTask";
+ import { useVoiceMeter } from "@/hooks/use-voice-meter";
+ const SKEY = "atom-staff-session";
+ const newTurnId = () =>
+@@ -537,6 +537,7 @@ export const AtomSessionProvider = ({
+   useEffect(() => {
+     if (!front || !owner) return;
+     let active: AbortController | undefined;
++    let known: VoiceModes | null = null;
+     const load = () => {
+       active?.abort();
+       const controller = new AbortController();
+@@ -561,11 +562,14 @@ export const AtomSessionProvider = ({
+             return null;
+           return { stt: value.stt, tts: value.tts };
+         })
+-        .catch(() => null);
++        .catch(() => null)
++        // A failed refresh on focus must not break a running dialogue. The server checks the mode itself.
++        .then((value) => value ?? known);
+       modesRequest.current = request;
+       void request.then((value) => {
+         clearTimeout(timer);
+         if (modesRequest.current !== request) return;
++        known = value;
+         setFrontModes(value);
+       });
+     };
+@@ -599,13 +603,20 @@ export const AtomSessionProvider = ({
+   // The ref is authoritative for callbacks that outlive a React render.
+   const allowSound = useRef(front);
+   const voiceChoiceEpoch = useRef(0);
++  // Reaction to the current answer: shown when its sound actually starts.
++  const mood = useRef<ReturnType<typeof moodOf>>(null);
++  const showMood = useCallback(() => {
++    if (mood.current) signalPrism(mood.current, undefined, true);
++    mood.current = null;
++  }, []);
+   const markSound = useCallback(() => {
++    showMood();
+     lat.current.mark("playbackStart");
+     lat.current.finish();
+     setLatency(lat.current.summary());
+     setPreparing(false);
+     setSpeaking(true);
+-  }, []);
++  }, [showMood]);
+   const gen = useRef(0);
+   const [opening, setOpening] = useState(false);
+   const [inputEpoch, setInputEpoch] = useState(0);
+@@ -692,6 +703,7 @@ export const AtomSessionProvider = ({
+ 
+   const cancelTurn = useCallback((keepForm = false) => {
+     if (!keepForm) signalPrism("idle");
++    mood.current = null;
+     diagnostics.cancel();
+     clearTimeout(playbackTimer.current);
+     silence();
+@@ -1456,7 +1468,11 @@ export const AtomSessionProvider = ({
+           afterSpeech(gen.current);
+           return;
+         }
+-        if (flow.task) {
++        if (owner && wantsLastImage(text) && flow.last()) {
++          if (fromInput) setDraft("");
++          return;
++        }
++        if (flow.task && flow.task.phase !== "result") {
+           setVoiceNote("Завершите или скройте текущую задачу.");
+           return;
+         }
+@@ -1841,6 +1857,8 @@ export const AtomSessionProvider = ({
+             attachmentSend.current = null;
+           activeSend.current = false;
+           setBusy(false);
++          mood.current = navigationFailed || r.control_required ? null : moodOf(text, answer);
++          if (!allowSound.current) showMood();
+           void speak(answer, my);
+           reloadHome();
+           return;
+@@ -1957,8 +1975,19 @@ export const AtomSessionProvider = ({
+         setMicError(STAFF_FULL);
+         return;
+       }
+-      const request = modesRequest.current;
+-      const selected = owner && front ? await request : staffModes.current;
++      let request = modesRequest.current;
++      let selected = owner && front ? await request : staffModes.current;
++      // The permission prompt returns focus and restarts this read: use the newest one.
++      while (owner && front && current() && request !== modesRequest.current) {
++        request = modesRequest.current;
++        selected = await request;
++      }
++      // The first tap in Staff may come before its settings are loaded.
++      for (let i = 0; owner && !front && !selected && current() && i < 60; i++) {
++        if (i === 25) reloadHome();
++        await new Promise((r) => window.setTimeout(r, 100));
++        selected = staffModes.current;
++      }
+       if (!current() || document.hidden) return;
+       if (
+         owner &&
+@@ -2109,7 +2138,7 @@ export const AtomSessionProvider = ({
+   );
+   const tap = useCallback(() => {
+     if (document.hidden) return;
+-    if (accessOpen || flow.task) {
++    if (accessOpen || (flow.task && flow.task.phase !== "result")) {
+       stopVoice();
+       return;
+     }
+diff --git a/src/lib/site-speech-contract.ts b/src/lib/site-speech-contract.ts
+index 278e757..430a82d 100644
+--- a/src/lib/site-speech-contract.ts
++++ b/src/lib/site-speech-contract.ts
+@@ -119,6 +119,13 @@ export async function requestSiteSpeech(
+   body: Record<string, unknown>, token: string, f: typeof fetch = fetch,
+ ): Promise<{ blob: Blob; speed: number } | null> {
+   let res: Response;
++  const startedAt = Date.now();
++  // Codes and durations only. A cut-off run has no contract header and no stages.
++  const note = (status: number, head?: Headers) => {
++    const stages = head?.get("x-atom-stages") || "";
++    console.info("[atom-speech]", JSON.stringify({ status, ms: Date.now() - startedAt, contract: head?.has("x-atom-speech-contract") ?? false,
++      stages: /^[a-z0-9_:,]{1,300}$/.test(stages) ? stages : "" }));
++  };
+   try {
+     res = await f("/api/atom/speak", {
+       method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
+@@ -126,8 +133,10 @@ export async function requestSiteSpeech(
+       body: JSON.stringify({ ...body, session: token }), signal: AbortSignal.timeout(45000),
+     });
+   } catch {
++    note(0);
+     throw new Error("Не удалось подтвердить итог озвучки. Повтор не выполнялся.");
+   }
++  note(res.status, res.headers);
+   const contract = res.headers.get("x-atom-speech-contract");
+   if (body.surface === "staff" &&
+       ((!contract && (res.status === 404 || res.status === 405)) ||
+@@ -137,6 +146,7 @@ export async function requestSiteSpeech(
+   }
+   if (!res.ok) {
+     await res.body?.cancel().catch(() => undefined);
++    if (res.status === 401) throw new Error("Вход владельца не подтверждён. Войдите заново. Озвучка не запускалась.");
+     throw new Error(`Озвучка не получена (${res.status}). Повтор не выполнялся.`);
+   }
+   if (contract !== SITE_SPEECH_CONTRACT || res.headers.get("x-atom-voice") !== SITE_VOICE || mime(res.headers.get("content-type")) !== "audio/mpeg") {
+diff --git a/src/routes/api.atom.speak.tsx b/src/routes/api.atom.speak.tsx
+index 6c1bfac..f743bfe 100644
+--- a/src/routes/api.atom.speak.tsx
++++ b/src/routes/api.atom.speak.tsx
+@@ -23,9 +23,9 @@ async function post({ request }: { request: Request }) {
+   const r = await atomSpeak(token, pick);
+   if (r.status !== 200 || !r.audio)
+     return new Response(JSON.stringify({ error: r.error }), { status: r.status === 200 ? 502 : r.status,
+-      headers: { ...J, ...(r.fallback === "media" && r.status === 503 ? { "X-Atom-No-Dispatch": "media" } : {}) } });
++      headers: { ...J, "X-Atom-Stages": r.stages, ...(r.fallback === "media" && r.status === 503 ? { "X-Atom-No-Dispatch": "media" } : {}) } });
+   return new Response(new Blob([new Uint8Array(r.audio)], { type: "audio/mpeg" }), {
+-    status: 200, headers: { ...J, "Content-Type": "audio/mpeg", "X-Atom-Voice": SITE_VOICE, "X-Atom-Speed": String(r.speed ?? 1) },
++    status: 200, headers: { ...J, "X-Atom-Stages": r.stages, "Content-Type": "audio/mpeg", "X-Atom-Voice": SITE_VOICE, "X-Atom-Speed": String(r.speed ?? 1) },
+   });
+ }
+ export const Route = createFileRoute("/api/atom/speak")({
+diff --git a/src/server/atom-speech-core.ts b/src/server/atom-speech-core.ts
+index 0826a03..452dad9 100644
+--- a/src/server/atom-speech-core.ts
++++ b/src/server/atom-speech-core.ts
+@@ -7,7 +7,9 @@ import {
+ 
+ export type SiteSpeechBody = { text: string; surface: "home" | "staff"; origin: "conversation" | "voice_check"; request_id: string };
+ export type SpeakResult = { status: number; audio?: Uint8Array; speed?: number; error?: string; fallback?: "media" };
+-type Settings = { staff: string; base: string; key: string };
++/** Stage name, HTTP code (0 = no answer) and duration only. Never text, keys, ids of people or raw errors. */
++export type SpeechStage = (stage: "ready" | "begin" | "provider_start" | "provider" | "audio" | "settle", code: number, ms: number, op?: string) => void;
++type Settings = { staff: string; base: string; key: string; stage?: SpeechStage };
+ type Finish = "done" | "uncertain" | "failed";
+ const RECEIPT = /^a1[0-9a-f]{38}$/;
+ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+@@ -68,6 +70,12 @@ export function parseProviderAudio(type: string, bytes: Uint8Array): { audio?: U
+  * (which is idempotent) may be retried. Never automatically retry a generation. */
+ export async function executeSiteSpeech(config: Settings, token: string, body: SiteSpeechBody, f: typeof fetch = fetch): Promise<SpeakResult> {
+   const staffUrl = safeEndpoint(config.staff);
++  let since = Date.now();
++  const stage = (name: Parameters<SpeechStage>[0], code: number, op?: string) => {
++    const now = Date.now();
++    try { config.stage?.(name, code, now - since, op); } catch { /* Diagnostics never affect a paid turn. */ }
++    since = now;
++  };
+   const base = safeEndpoint(config.base);
+   if (!staffUrl) return { status: 503, error: "Сервер голосовых разрешений не настроен. Запрос не отправлен." };
+   // Capability check is read-only and precedes any reservation or paid synthesis.
+@@ -87,6 +95,7 @@ export async function executeSiteSpeech(config: Settings, token: string, body: S
+     body.surface === "home" ? readCapabilities("budget_info") : Promise.resolve({}),
+   ]);
+   const modern = modernStaffVoiceAvailable(capabilities);
++  stage("ready", modern ? 200 : 0);
+   const legacy = legacyStaffVoiceAvailable(capabilities);
+   if (body.surface === "home" && (!isHomeVoiceContract(capabilities) ||
+       !matchesHomeMarker(capabilities, HOME_VOICE_CHECK) || !matchesHomeMarker(budget, HOME_BUDGET_CHECK)))
+@@ -111,7 +120,8 @@ export async function executeSiteSpeech(config: Settings, token: string, body: S
+   let begin;
+   try {
+     begin = await staff("atom_tts_begin_v2", { ...body, sig: beginSignature(config.key, body) }, 6000);
+-  } catch { return { status: 502, error: "Не подтверждён резерв. Повтор не выполнялся." }; }
++  } catch { stage("begin", 0); return { status: 502, error: "Не подтверждён резерв. Повтор не выполнялся." }; }
++  stage("begin", begin.status);
+   if (begin.status !== 200) return { status: begin.status >= 400 && begin.status <= 599 ? begin.status : 502, error: "Не удалось подтвердить разрешение и резерв озвучки. Повтор не выполнялся." };
+   const b = begin.data;
+   if (b.contract !== SITE_SPEECH_CONTRACT || b.voice !== SITE_VOICE || b.model !== SITE_MODEL ||
+@@ -125,9 +135,10 @@ export async function executeSiteSpeech(config: Settings, token: string, body: S
+     for (let i = 0; i < 2; i++) {
+       try {
+         const res = await staff("atom_tts_settle_v2", data, 4000);
++        stage("settle", res.status, op.slice(0, 8));
+         if (res.status === 200 && res.data.ok === true) return true;
+         if (res.status < 500) return false;
+-      } catch { /* Retry only the exact signed settlement, never provider. */ }
++      } catch { stage("settle", 0, op.slice(0, 8)); /* Retry only the exact signed settlement, never provider. */ }
+     }
+     return false;
+   };
+@@ -139,14 +150,18 @@ export async function executeSiteSpeech(config: Settings, token: string, body: S
+   const { model, input, voice, response_format } = b.payload;
+   let r: Response;
+   const u = new URL(base.toString().replace(/\/$/, "") + "/audio/speech");
++  // Logged before the wait: if the run is cut off, this stays the last line.
++  stage("provider_start", 0, op.slice(0, 8));
+   try {
+     r = await f(u, { method: "POST", cache: "no-store", redirect: "error", credentials: "omit",
+       headers: { Authorization: "Bearer " + config.key, "Content-Type": "application/json", Accept: "application/json, audio/mpeg" },
+       body: JSON.stringify({ model, input, voice, response_format }), signal: AbortSignal.timeout(24000) });
+   } catch {
++    stage("provider", 0);
+     await settle("uncertain", "site_network");
+     return { status: 502, error: "Нет подтверждённого ответа голосового сервиса. Повтор не выполнялся." };
+   }
++  stage("provider", r.status);
+   if (!r.ok) {
+     await r.body?.cancel().catch(() => undefined);
+     // Only explicit credential refusal is known not to have performed a synthesis.
+@@ -158,9 +173,11 @@ export async function executeSiteSpeech(config: Settings, token: string, body: S
+     const ct = mime(r.headers.get("content-type"));
+     got = parseProviderAudio(ct, await boundedBytes(r, ct === "audio/mpeg" || ct === "audio/mp3" ? SITE_AUDIO_MAX : SITE_JSON_MAX));
+   } catch {
++    stage("audio", 0);
+     await settle("uncertain", "site_read_failed");
+     return { status: 502, error: "Аудио не получено полностью. Повтор не выполнялся." };
+   }
++  stage("audio", got.audio ? 200 : 422);
+   if (!got.audio) {
+     await settle("uncertain", "site_invalid_audio", got.usage);
+     return { status: 502, error: "Голосовой сервис вернул неверное аудио. Повтор не выполнялся." };
+diff --git a/src/server/atomSpeak.server.ts b/src/server/atomSpeak.server.ts
+index 2d6f98d..f3878e1 100644
+--- a/src/server/atomSpeak.server.ts
++++ b/src/server/atomSpeak.server.ts
+@@ -5,9 +5,15 @@ import { executeSiteSpeech, type SiteSpeechBody } from "./atom-speech-core";
+ export async function atomSpeak(token: string, body: SiteSpeechBody) {
+   const key = [process.env.POLZA_API_KEY, process.env.POLZA_API_KEY_BACKUP, process.env.STUDIO_POLZA_API_KEY, process.env.TITAN_POLZA]
+     .map(v => (v || "").trim()).find(Boolean) || "";
+-  return executeSiteSpeech({
++  const stages: string[] = [];
++  const result = await executeSiteSpeech({
+     staff: (funcUrls as Record<string, string>).staff,
+     base: process.env.POLZA_BASE_URL || "https://polza.ai/api/v1",
+     key,
++    stage: (name, code, ms, op) => {
++      stages.push(`${name}:${code}:${ms}`);
++      console.info("[atom-speech]", JSON.stringify({ stage: name, code, ms, op }));
++    },
+   }, token, body);
++  return { ...result, stages: stages.join(",") };
+ }
+diff --git a/tests/atom/site-speech-contract.mjs b/tests/atom/site-speech-contract.mjs
+index 35b827f..4f97dae 100644
+--- a/tests/atom/site-speech-contract.mjs
++++ b/tests/atom/site-speech-contract.mjs
+@@ -239,3 +239,17 @@ test('provider receives exactly four fields; b64_json and JSON without a type ar
+ test('client also sends the session in the body for proxies that drop the header',async()=>{
+  await assert.rejects(requestSiteSpeech(body,token,async(_,o)=>{assert.equal(JSON.parse(o.body).session,token);return new Response(null,{status:500});}));
+ });
++
++test('stages show where a turn stopped, without text, token or key',async()=>{
++ const run=async opt=>{const seen=[],x=fixture(opt);const r=await executeSiteSpeech({...config,stage:(...a)=>seen.push(a)},token,body,x.f);return {seen,r,x};};
++ const good=await run({});
++ assert.deepEqual(good.seen.map(a=>a[0]+':'+a[1]),['ready:200','begin:200','provider_start:0','provider:200','audio:200','settle:200']);
++ for(const secret of [body.text,token,config.key,body.request_id])assert.ok(!JSON.stringify(good.seen).includes(secret));
++ const lost=await run({provider:()=>{throw new Error('raw detail');}});
++ assert.deepEqual(lost.seen.slice(-2).map(a=>a[0]+':'+a[1]),['provider:0','settle:200']);assert.equal(lost.x.providers().length,1);
++ // A run killed while waiting for the provider: reserved, no settlement. The last mark is provider_start.
++ const seen=[],hung=fixture({provider:()=>new Promise(()=>{})});
++ void executeSiteSpeech({...config,stage:(...a)=>seen.push(a)},token,body,hung.f);await new Promise(r=>setTimeout(r,60));
++ assert.equal(seen.at(-1)[0],'provider_start');assert.equal(hung.settles().length,0);
++ assert.equal((await executeSiteSpeech({...config,stage(){throw new Error('log');}},token,body,fixture().f)).status,200);
++});
+diff --git a/tests/browser/atom-voice.run.mjs b/tests/browser/atom-voice.run.mjs
+index 108ac3d..4fafd23 100644
+--- a/tests/browser/atom-voice.run.mjs
++++ b/tests/browser/atom-voice.run.mjs
+@@ -10,13 +10,15 @@ ff("-f", "lavfi", "-i", "aevalsrc='if(between(t,1.2,2.6),0.5*sin(2*PI*180*t)*(0.
+ ff("-f", "lavfi", "-i", "aevalsrc='0.4*sin(2*PI*160*t)*(0.5+0.5*sin(2*PI*4*t))':d=1.6:s=32000", "-b:a", "64k", "-write_xing", "0", "-id3v2_version", "0", "/tmp/answer.mp3");
+ const mp3 = fs.readFileSync("/tmp/answer.mp3");
+ ff("-stream_loop", "8", "-i", "/tmp/answer.mp3", "-c", "copy", "-write_xing", "0", "-id3v2_version", "0", "/tmp/long.mp3");
++ff("-f", "lavfi", "-i", "testsrc=s=512x512:d=1", "-frames:v", "1", "/tmp/result.png");
++const png = fs.readFileSync("/tmp/result.png");
+ const longMp3 = fs.readFileSync("/tmp/long.mp3");
+ const names = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync("backend/func2url.json", "utf8"))).map(([k, v]) => [new URL(v).pathname, k]));
+ const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+ const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=/tmp/mic.wav"] });
+ let failed = 0;
+ const ok = (name, pass, info = "") => { if (!pass) failed++; console.log(pass ? "PASS" : "FAIL", name, info); };
+-async function open(path, { role = "OWNER", said = ["Как дела с проектом"], speak = 200, mobile = false, long = false } = {}) {
++async function open(path, { role = "OWNER", said = ["Как дела с проектом"], speak = 200, mobile = false, long = false, reply = "Проект идёт по плану.", early = false, meDelay = 0 } = {}) {
+   const ctx = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: mobile, isMobile: mobile, permissions: ["microphone"] });
+   const page = await ctx.newPage(); const log = [], errors = []; let n = 0;
+   page.on("pageerror", (e) => errors.push(e.message.slice(0, 200)));
+@@ -31,6 +33,11 @@ async function open(path, { role = "OWNER", said = ["Как дела с прое
+   await page.route("https://functions.poehali.dev/**", async (route) => {
+     const u = new URL(route.request().url()), f = names[u.pathname], a = u.searchParams.get("action"), at = Date.now();
+     let b = { ok: true, items: [] };
++    const gen = { id: "g1", kind: "image", model: "fixture/image", prompt: "кот", status: "done", result_url: "https://cdn.fixture.invalid/result.png", result_text: null, error: null, charged_kop: 1200, created_at: "" };
++    if (a === "me" && meDelay) await new Promise((r) => setTimeout(r, meDelay));
++    if (f === "generate" && a === "list") b = { items: [gen] };
++    if (f === "generate" && ["create", "status", "receipt"].includes(a)) b = { item: gen };
++    if (a === "download") b = { url: "https://cdn.fixture.invalid/result.png", filename: "atom-g1.png", mime: "image/png", size: png.length };
+     if (a === "client_contract") b = { service: f, contract: "atom-8b1" };
+     if (a === "me") b = { user: { id: 1, email: "o@fixture.invalid", name: "Владелец", role, plan: "FREE", balance_kop: 0, bonus_kop: 0 }, perms: ["atom", "dashboard"] };
+     if (a === "voice_info") b = { service: "staff", revision: "atom-voice-inline-v1", tts_route: "media-async-v2", receipt_revision: "atom-voice-receipts-v1", playback: 1, site_speech_contract: "atom-site-speech-v2", home_cap_kop: 30000, voice_modes: 1 };
+@@ -38,10 +45,10 @@ async function open(path, { role = "OWNER", said = ["Как дела с прое
+     if (a === "atom_voice_modes") b = { stt: "server", tts: "server" };
+     if (a === "atom_home") b = { voice: { autoplay: true, stt_model: "", tts_model: "", tts_voice: "Deep_Voice_Man" }, voice_modes: { stt: "server", tts: "server", budget_kop: null, spent_kop: 0 }, perms: ["atom"], day: {}, sessions: [], tz: "Europe/Moscow", updated_at: "", ai_ready: true, model: "", orb_style: "sphere", budget: null };
+     if (a === "atom_stt") { await new Promise((r) => setTimeout(r, 80)); b = { text: said[Math.min(n++, said.length - 1)] }; }
+-    if (a === "atom_ask") { await new Promise((r) => setTimeout(r, 120)); b = { session_id: "s1", text: "Проект идёт по плану.", card: null, source: "model", model: "fixture", cost_kop: 0, ms: 1, tool: null }; }
++    if (a === "atom_ask") { await new Promise((r) => setTimeout(r, 120)); b = { session_id: "s1", text: reply, card: null, source: "model", model: "fixture", cost_kop: 0, ms: 1, tool: null }; }
+     if (a === "catalog_summary") b = { total: 0, working: 0, counts: {}, featured: [], faq: [], banner: null, orb_style: "sphere", living: { enabled: true, preset: 151, auto: false, interval: 35, speed: 1 }, content: {} };
+     if (a === "stt") b = { text: said[Math.min(n++, said.length - 1)] };
+-    if (a === "quote") b = { free: true, model: "fixture", reserve_kop: 0, estimate_kop: 0, available_kop: 0, input_tag: "a".repeat(64) };
++    if (a === "quote") b = { free: f !== "generate", model: f === "generate" ? "fixture/image" : "fixture", reserve_kop: f === "generate" ? 1200 : 0, available_kop: 50000, input_tag: "a".repeat(64) };
+     if (f === "chat" && a === "list") b = { chats: [] };
+     if (a === "summary") b = { plan: "FREE", balance_kop: 0, bonus_kop: 0, sub_credits_kop: 0, reserved_kop: 0, operations: [], payments: [] };
+     if (a === "send") b = { chat_id: 5, message: { id: 7, content: "Проект идёт по плану.", role: "assistant" } };
+@@ -54,8 +61,8 @@ async function open(path, { role = "OWNER", said = ["Как дела с прое
+     if (speak !== 200) return route.fulfill({ status: speak, headers: { "x-atom-speech-contract": "atom-site-speech-v2" }, contentType: "application/json", body: '{"error":"x"}' });
+     return route.fulfill({ status: 200, headers: { "x-atom-speech-contract": "atom-site-speech-v2", "x-atom-voice": "Deep_Voice_Man", "x-atom-speed": "0.94" }, contentType: "audio/mpeg", body: long ? longMp3 : mp3 });
+   });
+-  await page.route("https://cdn.fixture.invalid/**", (route) => route.fulfill({ status: 200, contentType: "audio/mpeg", headers: cors, body: mp3 }));
+-  await page.goto("http://localhost:5173" + path); await page.waitForTimeout(5000);
++  await page.route("https://cdn.fixture.invalid/**", (route) => route.request().url().endsWith(".png") ? route.fulfill({ status: 200, contentType: "image/png", headers: cors, body: png }) : route.fulfill({ status: 200, contentType: "audio/mpeg", headers: cors, body: mp3 }));
++  await page.goto("http://localhost:5173" + path); await page.waitForTimeout(early ? 0 : 5000);
+   return { page, log, errors, close: () => ctx.close(), count: (a) => log.filter((x) => x.a === a).length };
+ }
+ const state = (p) => p.evaluate(() => [...document.querySelectorAll("[data-atom-hero] [data-atom-sphere],[data-atom-staff-hero] [data-atom-sphere],[data-atom-air] [data-atom-sphere]")].map((e) => e.dataset.prism)[0]);
+@@ -104,6 +111,36 @@ for (const mobile of [false, true]) { // Голосовой экран клие
+   ok("/app/voice " + (mobile ? "телефон" : "ПК") + ": одно нажатие → ответ звучит → слушает дальше", played && await until(() => t.count("stt") >= 2, 15000), t.log.map((x) => x.a).filter((a) => ["stt", "quote", "send", "tts", "speak"].includes(a)).join());
+   ok("/app/voice: ошибок нет", !t.errors.length, t.errors.join()); await t.close();
+ }
++for (const [name, path, sel] of [["главная", "/", "[data-atom-hero]"], ["Staff", "/staff/atom", "[data-atom-staff-hero]"]]) {
++  { // Картинка: смета, одно подтверждение, превью и скачивание
++    const t = await open(path, { said: ["Создай картинку кота", "стоп"] }); await t.page.locator(sel).click();
++    const buy = t.page.getByRole("button", { name: /Создать · до/ });
++    ok(name + ": «Создай картинку кота» — смета без запуска", await buy.waitFor({ timeout: 12000 }).then(() => true, () => false) && !t.count("create") && !t.count("atom_ask"));
++    await buy.dblclick().catch(() => {}); await t.page.locator("[data-orb-preview]").waitFor({ timeout: 8000 }).catch(() => {}); await t.page.waitForTimeout(1500);
++    ok(name + ": один запуск, превью у шара, картинка в сфере", t.count("create") === 1 && (await t.page.locator("[data-orb-preview]").evaluate((e) => e.naturalWidth).catch(() => 0)) === 512 && (await state(t.page)) === "picture", await state(t.page));
++    await t.page.screenshot({ path: `/tmp/shots/card-${name}.png` });
++    const file = t.page.waitForEvent("download", { timeout: 6000 }).catch(() => null); await t.page.getByRole("button", { name: "Скачать", exact: true }).click(); const d = await file;
++    ok(name + ": «Скачать» сохраняет файл", !!d && d.suggestedFilename() === "atom-g1.png" && fs.statSync(await d.path()).size === png.length); await t.close();
++  }
++  { // Готовая картинка без сметы
++    const t = await open(path, { said: ["Покажи последнюю картинку"] }); await t.page.locator(sel).click();
++    ok(name + ": последнее изображение без сметы и запуска", await t.page.locator("[data-orb-preview]").waitFor({ timeout: 12000 }).then(() => true, () => false) && !t.count("create") && !t.count("quote") && !t.count("atom_ask")); await t.close();
++  }
++  { // Реакция по смыслу
++    const t = await open(path, { said: ["Как прошла неделя"], reply: "Поздравляю, отличный результат!", long: true, mobile: true }); await t.page.locator(sel).click();
++    ok(name + ": радость на хорошую новость", await until(async () => (await state(t.page)) === "joy", 14000), await state(t.page));
++    ok(name + ": реакция короткая, дальше «Говорю»", await until(async () => (await state(t.page)) === "talk", 5000)); await t.close();
++  }
++}
++{ // Нажатие раньше, чем сервер подтвердил вход
++  const t = await open("/", { early: true, meDelay: 2500 }), w = t.page.locator("[data-atom-waiting]");
++  await w.waitFor({ timeout: 8000 }); await t.page.waitForTimeout(500); await w.click({ timeout: 3000 }).catch((e) => console.log(e.message.slice(0, 200)));
++  ok("касание до проверки входа не теряется", await until(() => t.count("atom_stt") >= 1, 14000) && (await t.page.locator("[data-atom-hero]").count()) === 1); await t.close();
++}
++{ // Возврат фокуса после запроса микрофона не обрывает разговор
++  const t = await open("/"); await t.page.locator("[data-atom-hero]").click(); await t.page.evaluate(() => { for (let i = 0; i < 3; i++) window.dispatchEvent(new Event("focus")); });
++  ok("возврат фокуса: ответ звучит", await until(() => t.page.evaluate(() => window.__ev.some((e) => e[0] === "playing")), 15000)); await t.close();
++}
+ { // Быстрое переключение образов
+   const t = await open("/");
+   const r = await t.page.evaluate(async () => { const node = document.querySelector("[data-atom-hero] [data-atom-sphere]"), out = []; for (let i = 0; i < 40; i++) { const key = ["cat", "robot", "heart", "smile", "butterfly"][i % 5], s = performance.now(); window.dispatchEvent(new CustomEvent("atom:prism-cue", { detail: { key } })); while (node.dataset.prism !== key && performance.now() - s < 1000) await new Promise(requestAnimationFrame); out.push(performance.now() - s); } out.sort((a, b) => a - b); return { p50: Math.round(out[20]), p95: Math.round(out[37]), max: Math.round(out[39]) }; });
+diff --git a/tests/living/mood.test.ts b/tests/living/mood.test.ts
+new file mode 100644
+index 0000000..304d5c6
+--- /dev/null
++++ b/tests/living/mood.test.ts
+@@ -0,0 +1,16 @@
++import { expect, test } from "bun:test";
++import { moodOf } from "../../src/atom/sphere/signals";
++import { orbPlan, wantsLastImage } from "../../src/components/assistant/OrbTask";
++
++test("реакция следует смыслу реплики, плохие новости без веселья", () => {
++  for (const [q, a, key] of [["Привет", "Чем займёмся?", "smile"], ["Я устал", "Давайте сделаем паузу.", "heart"], ["Расскажи шутку", "Заходит байт в бар.", "wink"],
++    ["Как продажи", "Ого, вдвое больше!", "wow"], ["Как прошло", "Поздравляю, план выполнен!", "joy"], ["Что по плану", "Осталось три задачи.", null],
++    ["Привет", "К сожалению, не удалось открыть отчёт.", null], ["Как дела", "Много новых заявок.", null]] as const)
++    expect(moodOf(q, a)).toBe(key);
++});
++test("последняя картинка и создание новой не путаются", () => {
++  expect(wantsLastImage("Атом, покажи мою последнюю картинку!")).toBe(true);
++  for (const q of ["Создай картинку кота", "Покажи бабочку", "Покажи последнюю картинку из отчёта по кассе"]) expect(wantsLastImage(q)).toBe(false);
++  expect(orbPlan("Создай картинку кота")?.kind).toBe("image");
++  expect(orbPlan("Стань котом")).toBeNull();
++});
+diff --git a/tests/staff/test_owner_budget_local.py b/tests/staff/test_owner_budget_local.py
+index d4f1902..9997640 100644
+--- a/tests/staff/test_owner_budget_local.py
++++ b/tests/staff/test_owner_budget_local.py
+@@ -766,7 +766,7 @@ def main():
+ 
+     # публичная версия
+     r = I.handler({'httpMethod': 'GET', 'headers': {'origin': 'https://atoq.ru'}, 'queryStringParameters': {'action': 'budget_info'}}, None)
+-    check('индикатор версии без данных', json.loads(r['body']) == {'service': 'staff', 'revision': B.REVISION, 'memory': M.REVISION, 'tts': B.TTS_TRANSPORT})
++    check('индикатор версии без данных', json.loads(r['body']) == {'service': 'staff', 'revision': B.REVISION, 'memory': M.REVISION, 'tts': B.TTS_TRANSPORT, 'staff_cap_kop': 100000})
+     r = I.handler({'httpMethod': 'GET', 'headers': {'origin': 'https://atoq.ru'}, 'queryStringParameters': {'action': 'client_contract'}}, None)
+     check('прежний контракт сохранён', json.loads(r['body']).get('contract') == 'atom-8b1')
+ 
