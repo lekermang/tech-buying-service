@@ -1,0 +1,47 @@
+{
+  "mode": "LOCAL ONLY. Synthetic WebAudio input, mocked recognition and answer, diagnostic MP3 signal. No provider or microphone.",
+  "urls": [
+    "stt",
+    "tts",
+    "stt",
+    "ask",
+    "tts"
+  ],
+  "errors": [],
+  "state": {
+    "phases": [
+      "off",
+      "starting",
+      "listening",
+      "input",
+      "waiting",
+      "output",
+      "listening",
+      "input",
+      "waiting",
+      "output",
+      "listening",
+      "off"
+    ],
+    "forms": [
+      "cat"
+    ],
+    "played": [
+      {
+        "bytes": 202856,
+        "peak": 0.1187644898891449,
+        "context": "running"
+      },
+      {
+        "bytes": 202856,
+        "peak": 0.1187644898891449,
+        "context": "running"
+      }
+    ],
+    "mic": 1,
+    "module": "ok",
+    "tracks": [
+      "ended"
+    ]
+  }
+}
