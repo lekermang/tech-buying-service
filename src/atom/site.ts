@@ -24,6 +24,7 @@ export type Timing = {
   // At VAD commit, pass the actual measured tail of silence in seconds.
   committed: (quietSeconds: number, id?: string) => void;
   // At the original source.start(), after decode, only for speech.
+  ready?: () => void;
   playing: () => void;
 };
 type PublicItem = { id: string; label: string; kind?: string; selected?: boolean };
@@ -180,12 +181,15 @@ export function siteServices(bindings: SiteBindings) {
         latest = id ?? "";
         committed = true;
         port.inputEnd(quiet * 1000);
-        atom.latency.start(id ?? "t");
+        const committedAt = performance.now();
+        atom.latency.start(id ?? "t", committedAt - Math.max(0, quiet) * 1000);
+        atom.latency.mark("vadDone", committedAt);
       },
+      ready: () => { if (playing) atom.latency.mark("firstAudio"); },
       playing: () => {
         if (playing) {
           atom.latency.mark("playbackStart");
-          atom.latency.mark("firstAudio");
+
           port.outputStart();
         }
       },
@@ -258,9 +262,8 @@ export function siteServices(bindings: SiteBindings) {
           const packed = atom.memory.askLines(text, 16);
           atom.latency.mark("genStart");
           const reply = await ask(packed.length ? packed : [...history, q], context, signal);
-          atom.latency.mark("firstToken");
-          atom.latency.mark("firstPhrase");
           if (!alive()) return;
+          atom.latency.mark("firstPhrase");
           if (chat) port.spoken(q, { role: "assistant", text: reply });
           history.push(q, { role: "assistant", text: reply });
           atom.rememberReply(reply);
@@ -272,9 +275,10 @@ export function siteServices(bindings: SiteBindings) {
         playing = true;
         atom.latency.mark("ttsStart");
         await device.speak(answer, signal);
-        atom.latency.finish();
+        if (alive()) atom.latency.finish();
       } catch {
         if (alive()) {
+          if (playing) { port.fail(); return; }
           try {
             playing = true;
             await device.speak("Не получилось ответить. Повторите, пожалуйста.", signal);

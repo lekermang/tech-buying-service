@@ -20,7 +20,11 @@ export class VoiceTurn {
     this.speech = next;
     if (parent) {
       if (parent.aborted) next.abort();
-      else parent.addEventListener("abort", () => next.abort(), { once: true });
+      else {
+        const stop = () => next.abort();
+        parent.addEventListener("abort", stop, { once: true });
+        next.signal.addEventListener("abort", () => parent.removeEventListener("abort", stop), { once: true });
+      }
     }
     return next;
   }

@@ -218,7 +218,7 @@ export function browserAudio(timing: Timing, fast = true): SiteAudio {
     startRec(result, error, start) {
       if (!stream || disposed || node) return false;
       const submit = async (blocks: Float32Array[], tail: number) => {
-        const id = "t" + ++sequence;
+        const id = newRequestId("stt") + "-" + ++sequence;
         timing.committed(tail, id);
         const ctrl = turn.beginStt();
         const timer = setTimeout(() => ctrl.abort(), 20000);
@@ -320,6 +320,7 @@ export function browserAudio(timing: Timing, fast = true): SiteAudio {
         for (let i = 0; i < chunks.length; i++) {
           const data = await ready;
           controller.signal.throwIfAborted();
+          if (i === 0) timing.ready?.();
           if (i + 1 < chunks.length) {
             ready = prepare(chunks[i + 1]);
             void ready.catch(() => {});

@@ -93,3 +93,21 @@ test("перебивание во время ask отменяет ход и не
   release();
   atom.memory.clear();
 });
+
+test("разбиение задержки по границам этапов, пропуски не нули", async () => {
+  const {VoiceLatencyMonitor} = await import("../src/atom/voice/VoiceLatencyMonitor.ts");
+  const m = new VoiceLatencyMonitor();
+  for(let i=1;i<=100;i++) {
+    m.start("sample-" + i, 0);
+    m.mark("vadDone",420); m.mark("sttDone",420+i);
+    if(i < 100) { m.mark("genStart",520); m.mark("firstPhrase",920); }
+    m.mark("ttsStart",920); m.mark("firstAudio",1250); m.mark("playbackStart",1255); m.finish();
+  }
+  const s = m.summary();
+  assert.equal(s.p99,1255);
+  assert.deepEqual(s.stages.stt,{samples:100,p50:50,p95:95,p99:99});
+  assert.equal(s.stages.vad.p50,420);
+  assert.equal(s.stages.llm.samples,99);
+  assert.equal(s.stages.tts.p95,330);
+  assert.equal(s.stages.playback.p99,5);
+});

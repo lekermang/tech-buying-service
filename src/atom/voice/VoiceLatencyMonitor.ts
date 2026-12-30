@@ -1,5 +1,6 @@
 export type LatencyMark =
   | "speechEnd"
+  | "vadDone"
   | "sttDone"
   | "genStart"
   | "firstToken"
@@ -31,12 +32,27 @@ export class VoiceLatencyMonitor {
     return this.samples.slice();
   }
   summary() {
-    const totals = this.samples
-      .map((s) => (s.playbackStart != null && s.speechEnd != null ? s.playbackStart - s.speechEnd : null))
-      .filter((n): n is number => n != null)
-      .sort((a, b) => a - b);
-    const p = (q: number) => totals[Math.max(0, Math.ceil(q * totals.length) - 1)] ?? null;
-    return { samples: totals.length, p50: p(0.5), p95: p(0.95), marks: this.samples.slice(-20) };
+    const measure = (from: LatencyMark, to: LatencyMark) => {
+      const ms: number[] = [];
+      for (const sample of this.samples) {
+        const a = sample[from], b = sample[to];
+        if (a != null && b != null && Number.isFinite(b-a) && b >= a) ms.push(b-a);
+      }
+      ms.sort((a,b) => a-b);
+      const p = (q: number) => ms[Math.ceil(q * ms.length) - 1] ?? null;
+      return { samples: ms.length, p50: p(.5), p95: p(.95), p99: p(.99) };
+    };
+    return {
+      ...measure("speechEnd","playbackStart"),
+      stages: {
+        vad: measure("speechEnd","vadDone"),
+        stt: measure("vadDone","sttDone"),
+        llm: measure("genStart","firstPhrase"),
+        tts: measure("ttsStart","firstAudio"),
+        playback: measure("firstAudio","playbackStart"),
+      },
+      marks: this.samples.slice(-20),
+    };
   }
 }
 
