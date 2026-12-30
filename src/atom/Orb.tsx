@@ -4,7 +4,7 @@ import { AtomSphereEngine } from "./visual/AtomSphereEngine";
 import { AtomAudioAnalyser } from "./visual/AtomAudioAnalyser";
 import { brainPoint } from "./visual/AtomNeuralBrain";
 import { mountPrism, statusForm } from "./sphere/atom-prism.mjs";
-import { PRISM_EVENT, type PrismSignal } from "./sphere/signals";
+import { PRISM_EVENT, replyForm, type PrismSignal } from "./sphere/signals";
 import { loadAtomSettings } from "./commercial/localStore";
 import "./orb.css";
 
@@ -44,22 +44,29 @@ export function AtomOrb({ size = "inline", className = "" }: { size?: Size; clas
       let timer: ReturnType<typeof setTimeout> | undefined;
       let target: HTMLElement | undefined;
       let previous = "";
-      const update = () => {
-        const {core,emotion} = atom.snapshot();
-        const state = core === "USER_SPEAKING" ? "listening" : core.toLowerCase();
-        host.state(state);
-        if (timer && state !== "error") return;
-        const key = state === "idle" && emotion === "SUPPORTIVE" ? "love" : statusForm(state);
-        if (previous !== key) { host.set(key); previous = key; }
-      };
-      const reset = () => {
+      let lastPhase = atom.snapshot().phase;
+      const endCue = () => {
         clearTimeout(timer);
         timer = undefined;
         target?.classList.remove("atom-highlight");
         target = undefined;
+        delete el.dataset.form;
         previous = "";
-        update();
       };
+      const update = () => {
+        const {core,emotion,phase} = atom.snapshot();
+        if (timer && (core === "ERROR" || (phase === "off" && lastPhase !== "off"))) endCue();
+        lastPhase = phase;
+        const state = core === "USER_SPEAKING" ? "listening" : core.toLowerCase();
+        host.state(state);
+        if (timer) return;
+        const key = core === "SUCCESS" ? replyForm(emotion) : statusForm(state);
+        if (previous !== key) {
+          host.set(key, { duration: core === "SUCCESS" ? .48 : .76 });
+          previous = key;
+        }
+      };
+      const reset = () => { endCue(); update(); };
       const cue = (event: Event) => {
         const {key,target: element} = (event as CustomEvent<PrismSignal>).detail;
         clearTimeout(timer);
@@ -68,7 +75,7 @@ export function AtomOrb({ size = "inline", className = "" }: { size?: Size; clas
         if (element && key === "point") { host.pointTo(element); element.classList.add("atom-highlight"); }
         else host.set(key);
         el.dataset.form = key;
-        timer = setTimeout(() => { delete el.dataset.form; reset(); }, key === "idle" ? 350 : 5400);
+        timer = setTimeout(reset, key === "idle" ? 350 : 5400);
       };
       window.addEventListener(PRISM_EVENT, cue);
       change(1);

@@ -5,7 +5,8 @@
     "tts",
     "stt",
     "ask",
-    "tts"
+    "tts",
+    "stt"
   ],
   "errors": [],
   "state": {
@@ -21,6 +22,8 @@
       "waiting",
       "output",
       "listening",
+      "input",
+      "waiting",
       "off"
     ],
     "forms": [
@@ -28,13 +31,13 @@
     ],
     "played": [
       {
-        "bytes": 202856,
-        "peak": 0.1187644898891449,
+        "bytes": 220144,
+        "peak": 0.11877810955047607,
         "context": "running"
       },
       {
-        "bytes": 202856,
-        "peak": 0.1187644898891449,
+        "bytes": 220144,
+        "peak": 0.11877810955047607,
         "context": "running"
       }
     ],

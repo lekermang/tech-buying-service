@@ -25,3 +25,11 @@ check(statusForm('idle',undefined,'sending'),'think');check(statusForm('idle',un
 const rect=(left,top)=>({getBoundingClientRect:()=>({left,top,width:10,height:10})});
 check(angleTo(rect(0,0),rect(0,10)),Math.PI/2);check(angleTo(rect(0,0),rect(10,0)),0);
 console.log('OK · '+tests+' проверок правил команд, статусов и направления подсказок');
+
+const {replyForm} = await import("../src/atom/sphere/signals.ts");
+for (const [emotion, key] of Object.entries({JOYFUL:"smile", CELEBRATION:"smile",CURIOUS:"wow",SUPPORTIVE:"heart",EMPATHETIC:"heart",ENERGETIC:"rocket",SERIOUS:"done",NEUTRAL:"done"})){
+  assert.equal(replyForm(emotion),key);
+  assert.ok(Object.hasOwn(FORMS,key));
+}
+console.log("OK · 8 вариантов реакции на ответ");
+

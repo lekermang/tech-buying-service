@@ -111,3 +111,50 @@ test("разбиение задержки по границам этапов, п
   assert.equal(s.stages.tts.p95,330);
   assert.equal(s.stages.playback.p99,5);
 });
+
+test("«Стоп» завершает захват и не отправляет запрос или синтез. «Тихо» прерывает только речь", async t => {
+  const { AtomRuntime } = await import("../src/atom/runtime.ts");
+  const runtime = new AtomRuntime();
+  let final, disposed = 0, calls = 0;
+  Object.defineProperty(globalThis, "location", {value: {pathname:"/reliseii"}, configurable:true});
+  t.after(() => {runtime.stop();delete globalThis.location});
+  runtime.install(siteServices({
+    audio:()=>({unlock(){}, async ensureMic(){},startRec(fn){final=fn;return true},
+      stopAudio(){},dispose(){disposed++},isEcho:()=>false,frame:()=>({role:"input",rms:0}),
+      async speak(){calls++}}),
+    ask:async()=>{calls++;return "ответ"}
+  }));
+  runtime.screen({path:"/reliseii",allowed:true,execute:()=>null});
+  runtime.toggle(); await new Promise(done=>setImmediate(done));
+  final("Тихо!",true,"quiet");
+  assert.equal(runtime.snapshot().phase,"listening");
+  final("Атом, стоп!",true,"stop");
+  final("Запоздалая расшифровка",true,"late");
+  await new Promise(done=>setImmediate(done));
+  assert.equal(runtime.snapshot().phase,"off");
+  assert.equal(disposed,1);
+  assert.equal(calls,0);
+});
+test("после смены аккаунта поздний ответ не звучит и не попадает в хронологию", async t=>{
+  const { AtomRuntime } = await import("../src/atom/runtime.ts");
+  const runtime = new AtomRuntime();
+  let login = "session-a", final, finish, dispose = 0, played = 0;
+  Object.defineProperty(globalThis,"location",{value:{pathname:"/"},configurable:true});
+  Object.defineProperty(globalThis,"localStorage",{value:{getItem:key=>key==="client_token"?login:null},configurable:true});
+  t.after(()=>{runtime.stop();atom.memory.clear();delete globalThis.localStorage;delete globalThis.location});
+  const wait=()=>new Promise(done=>setImmediate(done));
+  runtime.install(siteServices({audio:()=>({
+    unlock(){}, async ensureMic(){},startRec(fn){final=fn;return true},
+    stopAudio(){},dispose(){dispose++},isEcho:()=>false,frame:()=>({role:"input",rms:0}),
+    async speak(){played++}
+  }),ask:()=>new Promise(resolve=>{finish=resolve})}));
+  runtime.screen({path:"/",allowed:true,execute:()=>null});
+  runtime.toggle();await wait();
+  final("Расскажи о горных озёрах",true,"job1");
+  assert.equal(typeof finish,"function");
+  login="session-b";
+  finish("Чужая история."); await wait();
+  assert.equal(dispose,1);assert.equal(runtime.snapshot().phase,"off");assert.equal(played,0);
+  assert.ok(!atom.memory.all().some(line=>line.text==="Чужая история."));
+});
+

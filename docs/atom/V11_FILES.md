@@ -1,6 +1,6 @@
 # Поставка V11 относительно db7f9469
 
-Всего путей в 12 группах изменений — 131. Перечень объединяет созданные и обновлённые файлы. Унаследованные 113 исходных изображений перечислены отдельно в [манифесте](../../public/atom-ai/assets-manifest.json).
+13 коммитов V11 затрагивают 132 путей. Перечень объединяет созданные и обновлённые файлы. Унаследованные 113 исходных изображений перечислены отдельно в [манифесте](../../public/atom-ai/assets-manifest.json).
 
 - [AGENTS.md](../../AGENTS.md)
 - [docs/atom/API_INTEGRATIONS.md](../../docs/atom/API_INTEGRATIONS.md)
@@ -87,6 +87,7 @@
 - [public/atom-ai/pwa/icon-512.png](../../public/atom-ai/pwa/icon-512.png)
 - [public/atom-manifest.json](../../public/atom-manifest.json)
 - [scripts/atom/economics.mjs](../../scripts/atom/economics.mjs)
+- [scripts/atom/voice-browser.cjs](../../scripts/atom/voice-browser.cjs)
 - [src/App.tsx](../../src/App.tsx)
 - [src/atom/Orb.tsx](../../src/atom/Orb.tsx)
 - [src/atom/Surface.tsx](../../src/atom/Surface.tsx)

@@ -1,8 +1,9 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import PageSEO from "@/components/seo/PageSEO";
 import { AtomBadge, AtomButton, AtomCard, AtomHeading, AtomSlogan, AtomText } from "@/atom/design";
 import { AtomOrb } from "@/atom/Orb";
+import { prismCommand } from "@/atom/sphere/atom-prism.mjs";
 import { localPrism } from "@/atom/sphere/signals";
 import { useAtom } from "@/atom/AtomProvider";
 import { atom } from "@/atom/runtime";
@@ -19,9 +20,28 @@ export default function Reliseii() {
   const {voice:voiceReady,phase} = useAtom();
   const [reaction,setReaction] = useState("");
 
+  const hero = useRef<HTMLElement>(null);
+  const localShape = !files.length && !!prismCommand(text);
+  function showForm(command: string) {
+    const reply = localPrism(command);
+    if (!reply) return false;
+    setReaction(reply);
+    if (prismCommand(command)) {
+      const field = hero.current?.querySelector("textarea");
+      if (document.activeElement === field) field?.blur();
+      requestAnimationFrame(() => {
+        const ball = hero.current?.querySelector(".s24-orb--brand");
+        if (!ball) return;
+        const rect = ball.getBoundingClientRect();
+        if (rect.top < 8 || rect.bottom > (window.visualViewport?.height ?? innerHeight) - 8) {
+          ball.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+        }
+      });
+    }
+    return true;
+  }
   const start = (prompt?: string) => {
-    const reply = !files.length && localPrism(prompt ?? text);
-    if (reply) { setReaction(reply); setText(""); return; }
+    if (!files.length && showForm(prompt ?? text)) { setText(""); return; }
     setAtomHandoff({ text: prompt ?? text, files });
     navigate("/reliseii/app");
   };
@@ -46,7 +66,7 @@ export default function Reliseii() {
         ogImage="https://skypka24.com/atom-ai/hero/hero-atom.avif"
       />
 
-      <section className="atom-commercial__hero atom-stage">
+      <section ref={hero} className="atom-commercial__hero atom-stage">
         <AtomOrb size="brand" />
         <div className="atom-commercial__hero-copy">
           <h1>Твой интеллект. Твои возможности. Твой АТОМ</h1>
@@ -83,14 +103,14 @@ export default function Reliseii() {
                   onChange={(event) => setFiles(Array.from(event.target.files ?? []).slice(0, 4))}
                 />
               </label>
-              <AtomButton type="submit">Начать бесплатно</AtomButton>
+              <AtomButton type="submit">{localShape ? "Показать" : "Начать бесплатно"}</AtomButton>
               <AtomButton tone="ghost" onClick={() => void install()}>
                 Установить ATOM
               </AtomButton>
             </div>
             <div className="atom-actions" aria-label="Примеры реакций">
               {["Улыбнись","Стань котом","Покажи робота","Покажи сердце"].map(command =>
-                <button key={command} type="button" onClick={()=>setReaction(localPrism(command) || "")}>{command}</button>)}
+                <button key={command} type="button" onClick={()=>showForm(command)}>{command}</button>)}
             </div>
             <div aria-live="polite" className="atom-commercial__muted">{reaction}</div>
             {!voiceReady && (

@@ -44,7 +44,17 @@ export function Controller({ path, allowed, navigate }: { path: string; allowed:
   useEffect(() => {
     const stop = () => atom.stop();
     window.addEventListener("pagehide", stop);
-    return () => window.removeEventListener("pagehide", stop);
+    const hidden = () => { if (document.hidden) stop(); };
+    const identity = (e: StorageEvent) => {
+      if (!e.key || e.key === "client_token" || e.key === "employee_token") stop();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("storage", identity);
+    return () => {
+      window.removeEventListener("pagehide", stop);
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("storage", identity);
+    };
   }, []);
   if (!allowed) return null;
   return (

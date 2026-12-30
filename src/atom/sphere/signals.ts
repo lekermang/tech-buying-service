@@ -1,4 +1,18 @@
+import type { AtomEmotion } from "../visual/AtomVisualState.ts";
 import { FORMS, prismCommand, type PrismKey } from "./atom-prism.mjs";
+
+/** Only a short reaction after the answer. Microphone and playback keep their own state. */
+export function replyForm(mood: AtomEmotion): PrismKey {
+  switch (mood) {
+    case "EMPATHETIC":
+    case "SUPPORTIVE": return "heart";
+    case "CELEBRATION":
+    case "JOYFUL": return "smile";
+    case "CURIOUS": return "wow";
+    case "ENERGETIC": return "rocket";
+    default: return "done";
+  }
+}
 
 export type PrismSignal = { key: PrismKey; target?: HTMLElement };
 export const PRISM_EVENT = "atom:prism-cue";

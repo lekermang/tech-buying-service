@@ -172,6 +172,15 @@ export function siteServices(bindings: SiteBindings) {
   const audio = bindings.audio;
   if (!audio) return { work };
   async function voice(port: VoicePort) {
+    // A reply belongs to the identity that opened the microphone. Never replay a late
+    // result in another account, even if a same-tab login emitted no storage event.
+    const speaker = resolveAccount().id;
+    const validSession = () => {
+      if (port.signal.aborted) return false;
+      if (resolveAccount().id === speaker) return true;
+      port.end();
+      return false;
+    };
     let turn: AbortController | undefined;
     let committed = false,
       latest = "",
@@ -180,6 +189,7 @@ export function siteServices(bindings: SiteBindings) {
     const history: Line[] = [];
     const device = audio!({
       committed: (quiet, id) => {
+        if (!validSession()) return;
         latest = id ?? "";
         committed = true;
         port.inputEnd(quiet * 1000);
@@ -189,7 +199,7 @@ export function siteServices(bindings: SiteBindings) {
       },
       ready: () => { if (playing) atom.latency.mark("firstAudio"); },
       playing: () => {
-        if (playing) {
+        if (playing && validSession()) {
           atom.latency.mark("playbackStart");
 
           port.outputStart();
@@ -213,7 +223,7 @@ export function siteServices(bindings: SiteBindings) {
     );
     device.unlock();
     await device.ensureMic();
-    if (port.signal.aborted) return;
+    if (!validSession()) return;
     const meter = (role: string) => () => {
       const f = device.frame();
       return f.role === role ? f.rms : 0;
@@ -221,7 +231,7 @@ export function siteServices(bindings: SiteBindings) {
     port.meters(meter("input"), meter("output"));
 
     async function respond(raw: string, final: boolean, id?: string) {
-      if (!final || port.signal.aborted || (id && (seen.has(id) || (latest && id !== latest)))) return;
+      if (!final || !validSession() || (id && (seen.has(id) || (latest && id !== latest)))) return;
       if (id) {
         if (seen.size > 96) seen.clear();
         seen.add(id);
@@ -237,11 +247,11 @@ export function siteServices(bindings: SiteBindings) {
       committed = false;
       const controller = (turn = new AbortController());
       const signal = controller.signal;
-      const alive = () => !signal.aborted && !port.signal.aborted && turn === controller;
+      const alive = () => !signal.aborted && turn === controller && validSession();
       try {
         const cmd = normalize(text);
-        if (/^(стоп|пауза|тихо|замолчи|хватит|остановись)$/.test(cmd)) return;
-        if (cmd === "пока атом" || cmd === "завершить разговор") {
+        if (/^(пауза|тихо|замолчи)$/.test(cmd)) return;
+        if (/^(стоп|хватит|остановись|пока атом|заверши(?:ть)? разговор|выключи микрофон|хватит слушать)$/.test(cmd)) {
           port.end();
           return;
         }
@@ -311,7 +321,7 @@ export function siteServices(bindings: SiteBindings) {
         port.fail();
       },
       () => {
-        if (port.signal.aborted) return;
+        if (!validSession()) return;
         if (latest) latest = "pending";
         committed = false;
         if (playing || turn) stop();

@@ -211,6 +211,7 @@ export class AtomRuntime {
   stop = (error = false) => {
     const previous = this.current;
     this.current = undefined;
+    this.successUntil = 0;
     this.since = undefined;
     this.sample = { input: empty, output: empty };
     previous?.abort();
