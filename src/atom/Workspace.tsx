@@ -185,6 +185,26 @@ export default function Workspace({ commercial = true }: { commercial?: boolean 
       finish(pending.signal);
     }
   }
+  useEffect(() => {
+    const rebind = () => {
+      const previous = atom.memory.account().id;
+      atom.bindMemory();
+      if (previous === atom.memory.account().id) return;
+      atom.stop();
+      closeCapture();
+      session.current = {};
+      cancel();
+      setLines(atom.memory.all().map(t=>({role:t.role,text:t.text})));
+      setAddressAs(atom.dna.addressAs);
+      setPhotos([]); setIndex(0); setText(""); setAlert("");
+    };
+    window.addEventListener("storage",rebind);
+    window.addEventListener("focus",rebind);
+    return () => {
+      window.removeEventListener("storage",rebind);
+      window.removeEventListener("focus",rebind);
+    };
+  },[]);
   function clear() {
     closeCapture();
     atom.stop();

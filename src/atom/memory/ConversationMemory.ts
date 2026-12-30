@@ -54,19 +54,22 @@ export function fingerprint(value: string) {
   return (h >>> 0).toString(16);
 }
 
-export function resolveAccount(storage: MemoryStorage | null = safeStorage()): {
+export function resolveAccount(
+  storage: MemoryStorage | null = safeStorage(),
+  isStaff = typeof location !== "undefined" && /^\/staff(?:\/|$)/.test(location.pathname),
+): {
   kind: AccountKind;
   id: string;
 } {
   try {
-    const client = storage?.getItem("client_token");
+    const client = !isStaff && storage?.getItem("client_token");
     if (client) return { kind: "client", id: "client:" + fingerprint(client) };
-    const staff = storage?.getItem("employee_token");
+    const staff = isStaff && storage?.getItem("employee_token");
     if (staff) return { kind: "staff", id: "staff:" + fingerprint(staff) };
   } catch {
     /* private mode */
   }
-  return { kind: "guest", id: "guest" };
+  return { kind: "guest", id: isStaff ? "guest:staff" : "guest" };
 }
 
 export class ConversationMemory {

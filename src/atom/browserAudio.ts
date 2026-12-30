@@ -5,6 +5,7 @@ import { makeAtomMeter } from "./particles.ts";
 import { boundary } from "./streaming.ts";
 import { PhraseCache } from "./voice/PhraseCache.ts";
 import { VoiceTurn } from "./voice/VoiceTurn.ts";
+import { resolveAccount } from "./memory/ConversationMemory.ts";
 import { newRequestId, payloadKey, requestGuard } from "./cost/RequestGuard.ts";
 
 export function wav16(blocks: Float32Array[], rate: number) {
@@ -138,7 +139,7 @@ export function browserAudio(timing: Timing, fast = true): SiteAudio {
       },
       {
         kind: "tts",
-        key: payloadKey(text),
+        key: resolveAccount().id + ":" + payloadKey(text),
         requestId: newRequestId("tts"),
         timeoutMs: 25000,
         chars: text.length,

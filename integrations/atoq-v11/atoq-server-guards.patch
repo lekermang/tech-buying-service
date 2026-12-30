@@ -1,0 +1,60 @@
+--- a/backend/staff/owner_memory.py
++++ b/backend/staff/owner_memory.py
+@@ -44,7 +44,7 @@
+ 
+ 
+ def meaningful(t):
+-    return t[1] == 'user' and len(words(t[2])) >= 2
++    return t[1] == 'user' and bool(t[2].strip()) and local_query(t[2]) is None
+ 
+ 
+ def context(turns, question, includes_current=True):
+@@ -91,7 +91,7 @@
+     return [selected[t[0]] for t in picked if t[0] in selected]
+ 
+ 
+-_START = re.compile(r'^(?:атом[,!.]?\s*)?(?:напомни[,]?\s*)?(?:что|о ч[её]м)\s+я\s+(?:сказал|говорил|спрашивал|писал|просил)\w*\s+(?:в\s+(?:самом\s+)?начале|сначала|первым(?:\s+делом)?)', re.I)
++_START = re.compile(r'^(?:атом[,!.]?\s*)?(?:напомни[,]?\s*)?(?:что|о ч[её]м)\s+я\s+(?:сказал|говорил|спрашивал|спросил|писал|просил)\w*\s+(?:в\s+(?:самом\s+)?начале|сначала|первым(?:\s+делом)?)', re.I)
+ _FIND = re.compile(r'^(?:атом[,!.]?\s*)?(?:найди|поищи|отыщи)\s+(?:в\s+(?:нашем\s+|этом\s+)?(?:разговоре|диалоге|переписке)\s+)(.{2,120}?)[.?!]*$', re.I)
+ 
+ 
+@@ -111,7 +111,7 @@
+     if includes_current and turns and turns[-1][1]=='user' and turns[-1][2].strip()==question.strip():
+         turns=turns[:-1]
+     if kind == 'start':
+-        first = next((t for t in turns if meaningful(t)), None) or next((t for t in turns if t[1] == 'user'), None)
++        first = next((t for t in turns if meaningful(t)), None)
+         if not first:
+             return 'В этом диалоге вы ещё ничего не говорили до этого вопроса.'
+         return 'В начале разговора вы сказали: «' + scrub(first[2])[:600] + '».'
+--- a/backend/staff/owner_budget.py
++++ b/backend/staff/owner_budget.py
+@@ -15,7 +15,7 @@
+ 
+ S = os.environ.get('MAIN_DB_SCHEMA', 'public')
+ REVISION = 'atom-owner-budget-v2'
+-DAY_CAP_KOP = 100000  # Validation only, for the retired settings field on older clients.
++DAY_CAP_KOP = 100000  # Combined limit for Staff answers + voice in Europe/Moscow.
+ HOME_CAP_KOP = 30000  # Shared daily cap for owner voice + answers on the homepage. Staff stays separate.
+ HOME_ANSWER = 'atom_home_answer'
+ HOME_STT = 'atom_home_stt'
+@@ -81,13 +81,17 @@
+     used = usage(cur)
+     return {'answer_spent_kop': used['answer'], 'answer_limit_kop': None,
+             'voice_spent_kop': used['voice'], 'voice_limit_kop': None,
+-            'total_spent_kop': used['total'], 'cap_kop': None, 'day': 'Europe/Moscow',
+-            'unlimited': True, 'home_cap_kop': HOME_CAP_KOP, 'home_spent_kop': usage(cur, home=True)['total']}
++            'total_spent_kop': used['total'], 'cap_kop': DAY_CAP_KOP, 'day': 'Europe/Moscow',
++            'unlimited': False, 'home_cap_kop': HOME_CAP_KOP, 'home_spent_kop': usage(cur, home=True)['total']}
+ 
+ 
+ def _check(cur, channel, estimate):
+     if type(estimate) is not int or estimate < 1:
+         raise BudgetError('Цена модели неизвестна. Запрос не отправлен.')
++    if channel not in HOME_TOOLS + TOOLS:
++        raise BudgetError('Неверный канал')
++    if channel in TOOLS and usage(cur)['total'] + estimate > DAY_CAP_KOP:
++        raise BudgetError('Суточного остатка Staff недостаточно. Общий предел 1 000 ₽. Сброс в 00:00 по Москве.')
+     if channel in HOME_TOOLS and HOME_CAP_KOP is not None:
+         used = usage(cur, home=True)['total']
+         if used + estimate > HOME_CAP_KOP:

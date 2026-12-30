@@ -1,3 +1,4 @@
+import { resolveAccount } from "./memory/ConversationMemory.ts";
 import { localPrism } from "./sphere/signals.ts";
 import { normalize, pathKey, quickAnswer, scopeFor, spokenReply } from "./commands.ts";
 import { atom, connectAtom, type Answer, type Context, type Line, type Task, type VoicePort } from "./runtime.ts";
@@ -114,7 +115,7 @@ export async function askSite(
       },
       {
         kind: "ask",
-        key: payloadKey(body),
+        key: resolveAccount().id + ":" + payloadKey(body),
         requestId: newRequestId("ask"),
         timeoutMs: 30000,
         chars: body.length,
@@ -245,6 +246,7 @@ export function siteServices(bindings: SiteBindings) {
           return;
         }
         const large = /^\/(atom|reliseii(?:\/(app|preview))?)\/?$/.test(location.pathname);
+        let savedReply = false;
         let answer = (large ? localPrism(text) : null) ?? port.command(text);
         if (!alive()) return;
         if (answer === null && scopeFor(location.pathname) === "public")
@@ -269,11 +271,12 @@ export function siteServices(bindings: SiteBindings) {
           if (chat) port.spoken(q, { role: "assistant", text: reply });
           history.push(q, { role: "assistant", text: reply });
           atom.rememberReply(reply);
+          savedReply = true;
           if (history.length > 80) history.splice(0, history.length - 80);
           answer = spokenReply(reply, text);
         }
         if (!answer || !alive()) return;
-        if (history[history.length - 1]?.text !== answer) atom.rememberReply(answer);
+        if (!savedReply) atom.rememberReply(answer);
         playing = true;
         atom.latency.mark("ttsStart");
         await device.speak(answer, signal);

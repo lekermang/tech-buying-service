@@ -197,3 +197,14 @@ test("смена учётной записи разделяет имена и п
  store.setItem("client_token","client-test-a");
  assert.equal(loadDNA(store).addressAs,"Тест");
 });
+
+test("публичная страница не читает предпочтения сотрудника, Staff не читает клиента",async()=>{
+  const {resolveAccount}=await import("../src/atom/memory/ConversationMemory.ts");
+  const storage=memStore({employee_token:"staff-test"});
+  assert.equal(resolveAccount(storage,false).kind,"guest");
+  storage.setItem("client_token","user-test");
+  assert.equal(resolveAccount(storage,false).kind,"client");
+  assert.equal(resolveAccount(storage,true).kind,"staff");
+  storage.removeItem("employee_token");
+  assert.equal(resolveAccount(storage,true).kind,"guest");
+});
