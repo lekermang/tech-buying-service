@@ -50,3 +50,7 @@ Voice Energy is for speaking/action. Empathy is for calm support. Deep Mind is f
 ## Later work
 
 Commercial pages should import `@/atom/design` and follow this file. Do not start that redesign in the design-system commit.
+
+## Дополнение V11
+
+Видимое имя на atoq.ru — «Атом AI». Для главной утверждён слоган «Твой интеллект. Твои возможности. Твой АТОМ». Поле ввода принимает задачу или короткую команду внешнего вида. Микрофон раскрывает только текущую голосовую сессию. Золотой отмечает результат, бирюзовый поддержку, медный речь. Показываем стоимость перед отправкой платного действия. Не подписываем образец как выполненный для клиента заказ.
