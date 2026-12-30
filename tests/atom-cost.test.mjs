@@ -81,7 +81,7 @@ test("лимит запросов и потолок повторов не даю
     },
   });
   await guard.send("/api/atom/stt", { method: "POST" }, { kind: "stt", key: "retry", timeoutMs: 1000, retries: 9 });
-  assert.equal(calls, 2);
+  assert.equal(calls, 1, "Не повторять оплачиваемый POST после 503");
   for (let i = 0; i < 20; i++) {
     await guard.send("/api/atom/ask", { method: "POST" }, { kind: "ask", key: "r" + i, timeoutMs: 1000 });
   }
@@ -122,4 +122,24 @@ test("askSite не добавляет X-Atom-Request-Id и сохраняет hi
   });
   const text = await askSite([{ role: "user", text: "Привет" }], { section: "Кабинет" }, new AbortController().signal);
   assert.equal(text, "Привет!");
+});
+
+test("параллельные POST учитываются до ответа, уже отменённый запрос не отправляется", async () => {
+  let calls=0, finish;
+  const gate = new Promise(resolve => {finish=resolve});
+  const guard = new RequestGuard({ledger:new CostLedger(memStore()),fetchImpl:async()=>{ calls++; await gate; return new Response("OK"); }});
+  const send=(i,signal)=>guard.send("/stt",{method:"POST"},{kind:"stt",key:String(i),timeoutMs:1000,signal});
+  await assert.rejects(send("stop",AbortSignal.abort()), {name:"AbortError"});
+  const pending=Array.from({length:20},(_,i)=>send(i));
+  await assert.rejects(send(22),/rate-limit/);
+  finish();
+  await Promise.all(pending);
+  assert.equal(calls,20);
+});
+
+test("нет автоповтора после потери подтверждения оплаты",async () => {
+  let calls=0;
+  const guard=new RequestGuard({ledger:new CostLedger(memStore()),fetchImpl:async()=>{calls++;throw Error("network")}});
+  await assert.rejects(guard.send("/tts",{method:"POST"},{kind:"tts",key:"test",timeoutMs:1000,retries:1}),/network/);
+  assert.equal(calls,1);
 });

@@ -46,11 +46,15 @@ export class RequestGuard {
 
   async send(url: string, init: RequestInit, opts: GuardOptions) {
     const requestId = opts.requestId ?? newRequestId(opts.kind);
-    const slot = opts.kind + ":" + opts.key;
+    opts.signal?.throwIfAborted();
+    const slot = JSON.stringify([opts.kind, url, init.method ?? "GET", opts.key]);
     const existing = this.inflight.get(slot);
     if (existing) {
       this.ledger.preventDuplicate();
-      return existing.promise.then((response) => response.clone());
+      return existing.promise.then(response => {
+        opts.signal?.throwIfAborted();
+        return response.clone();
+      });
     }
     this.assertAllowed(opts.kind, requestId);
     const promise = this.run(url, init, { ...opts, requestId });
@@ -77,13 +81,20 @@ export class RequestGuard {
   }
 
   private async run(url: string, init: RequestInit, opts: GuardOptions & { requestId: string }) {
-    const retries = Math.min(RETRY_CAP, Math.max(0, opts.retries ?? 0));
+    // A provider can accept a billable POST before a connection is lost.
+    // Retry only read operations. Keep financial idempotency on the server.
+    const safeRead = /^(GET|HEAD)$/i.test(init.method ?? "GET");
+    const retries = safeRead && (opts.retries ?? 0) > 0 ? RETRY_CAP : 0;
     let lastError: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (attempt > RETRY_CAP) break;
       try {
+        opts.signal?.throwIfAborted();
+        if (attempt) this.assertAllowed(opts.kind, opts.requestId);
+        this.hits[opts.kind].push(this.now());
         const response = await this.once(url, init, opts);
         if (!response.ok && response.status >= 500 && attempt < retries) {
+          void response.body?.cancel().catch(() => {});
           lastError = new Error(opts.kind);
           continue;
         }
@@ -96,7 +107,7 @@ export class RequestGuard {
           chars: opts.chars,
           audioMs: opts.audioMs,
         });
-        this.hits[opts.kind].push(this.now());
+
         return response;
       } catch (error) {
         lastError = error;
@@ -120,7 +131,12 @@ export class RequestGuard {
     try {
       // Keep the id client-side. Live ATOM CORS Allow-Headers was never recorded,
       // and GitHub shop backends commonly whitelist only Content-Type plus known tokens.
-      return await this.doFetch(url, { ...init, signal: controller.signal });
+      const response = await this.doFetch(url, { ...init, signal: controller.signal });
+      // These three endpoints return finite JSON or audio. Timeouts must include the body.
+      if (!response.body) return response;
+      const bytes = await response.arrayBuffer();
+      controller.signal.throwIfAborted();
+      return new Response(bytes, { status: response.status, statusText: response.statusText, headers: response.headers });
     } finally {
       clearTimeout(timer);
       opts.signal?.removeEventListener("abort", onAbort);
