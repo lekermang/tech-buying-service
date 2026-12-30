@@ -5,6 +5,7 @@ import { AtomAudioAnalyser } from "./visual/AtomAudioAnalyser";
 import { brainPoint } from "./visual/AtomNeuralBrain";
 import { mountPrism, statusForm } from "./sphere/atom-prism.mjs";
 import { PRISM_EVENT, type PrismSignal } from "./sphere/signals";
+import { loadAtomSettings } from "./commercial/localStore";
 import "./orb.css";
 
 const POS_KEY = "atom.orb.pos.v12";
@@ -35,7 +36,11 @@ export function AtomOrb({ size = "inline", className = "" }: { size?: Size; clas
     const el = ref.current;
     if (!el) return;
     if (size === "brand" || size === "studio") {
-      const host = mountPrism(el, {getLevel: () => Math.min(1, atom.meter().raw * 5)});
+      const prefs = loadAtomSettings();
+      const host = mountPrism(el, {density: prefs.neuronDensity, getLevel: () => Math.min(1, atom.meter().raw * 5)});
+      host.speed(prefs.fiberDensity);
+      if (prefs.reducedMotion) host.freeze(true);
+      el.style.filter = "brightness(" + Math.min(1.2, Math.max(.4, prefs.glow)) + ")";
       let timer: ReturnType<typeof setTimeout> | undefined;
       let target: HTMLElement | undefined;
       let previous = "";

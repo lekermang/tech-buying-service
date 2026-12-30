@@ -10,7 +10,7 @@ export function emptySpectrum(): Spectrum {
   return { rms: 0, low: 0, mid: 0, high: 0, vad: false };
 }
 
-export function readAnalyser(analyser: AnalyserNode, time: Float32Array, freq: Uint8Array): Spectrum {
+export function readAnalyser(analyser: AnalyserNode, time: Float32Array<ArrayBuffer>, freq: Uint8Array<ArrayBuffer>): Spectrum {
   analyser.getFloatTimeDomainData(time);
   analyser.getByteFrequencyData(freq);
   let sum = 0;

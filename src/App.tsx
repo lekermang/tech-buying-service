@@ -38,7 +38,16 @@ const safeLazy = <P extends object>(factory: () => Promise<{ default: ComponentT
 
 const Atom = safeLazy(() => import("./atom/Workspace"));
 const AtomLab = safeLazy(() => import("./atom/VisualLab"));
-const ReliseiiBrain = safeLazy(() => import("./atom/ReliseiiBrain"));
+const Reliseii = safeLazy(() => import("./pages/Reliseii"));
+const ReliseiiApp = safeLazy(() => import("./pages/ReliseiiApp"));
+const AtomDirection = safeLazy(() => import("./pages/AtomDirection"));
+const AtomGallery = safeLazy(() => import("./pages/AtomGallery"));
+const AtomTariffs = safeLazy(() => import("./pages/AtomTariffs"));
+const AtomCabinet = safeLazy(() => import("./pages/AtomCabinet"));
+const AtomSettings = safeLazy(() => import("./pages/AtomSettings"));
+const AtomReferral = safeLazy(() => import("./pages/AtomReferral"));
+const AtomOwner = safeLazy(() => import("./pages/AtomOwner"));
+const AtomPreview = safeLazy(() => import("./pages/AtomPreview"));
 const Index = safeLazy(() => import("./pages/Index"));
 const Admin = safeLazy(() => import("./pages/Admin"));
 const Cabinet = safeLazy(() => import("./pages/Cabinet"));
@@ -171,7 +180,16 @@ const App = () => {
           <Routes>
             <Route path="/atom" element={<Atom />} />
             <Route path="/atom/lab" element={<AtomLab />} />
-            <Route path="/reliseii" element={<ReliseiiBrain />} />
+            <Route path="/reliseii" element={<Reliseii />} />
+            <Route path="/reliseii/app" element={<ReliseiiApp />} />
+            <Route path="/reliseii/gallery" element={<AtomGallery />} />
+            <Route path="/reliseii/tariffs" element={<AtomTariffs />} />
+            <Route path="/reliseii/cabinet" element={<AtomCabinet />} />
+            <Route path="/reliseii/settings" element={<AtomSettings />} />
+            <Route path="/reliseii/referral" element={<AtomReferral />} />
+            <Route path="/reliseii/owner" element={<AtomOwner />} />
+            <Route path="/reliseii/preview" element={<AtomPreview />} />
+            <Route path="/reliseii/:direction" element={<AtomDirection />} />
             <Route path="/" element={<Index />} />
             <Route path="/TopGold" element={<Index goldOpen />} />
             <Route path="/admin" element={<Admin />} />

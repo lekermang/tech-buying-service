@@ -49,7 +49,7 @@ export function Controller({ path, allowed, navigate }: { path: string; allowed:
   if (!allowed) return null;
   return (
     <>
-      {path !== "/atom" && path !== "/atom/lab" && path !== "/reliseii" && <FloatingOrb />}
+      {path !== "/atom" && path !== "/atom/lab" && path !== "/reliseii" && !path.startsWith("/reliseii/") && <FloatingOrb />}
       {error && (
         <button className="s24-voice-alert" role="alert" onClick={() => atom.stop()}>
           Связь прервалась. Проверьте микрофон и нажмите на шар ещё раз.

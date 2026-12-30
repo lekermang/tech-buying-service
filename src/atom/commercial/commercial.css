@@ -220,3 +220,8 @@
  .atom-commercial .atom-heading{font-size:clamp(24px,6.6vw,32px)}
  .atom-commercial__hero,.atom-commercial__grid,.atom-commercial__gallery{grid-template-columns:minmax(0,1fr)}
 }
+.atom-commercial .atom-stage h1,.atom-commercial .atom-heading{font-family:var(--atom-font);text-transform:none;letter-spacing:-.032em}
+.atom-commercial .atom-stage h1{max-width:920px;font-size:clamp(29px,3.8vw,52px);line-height:1.08}
+.atom-commercial__nav-links {position:relative}
+.atom-commercial :is(button,a,textarea):focus-visible {outline:2px solid #9deaff;outline-offset:3px}
+.atom-commercial .atom-commercial__field input:not([type="checkbox"]){width:min(100%,520px);accent-color:#619dff}
