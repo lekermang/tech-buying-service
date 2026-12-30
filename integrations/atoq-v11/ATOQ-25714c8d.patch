@@ -12,7 +12,7 @@ index 765bed2..450fbe8 100644
  
  export function isForgetCommand(text: string): boolean {
 diff --git a/src/atom/sphere/AtomSphere.tsx b/src/atom/sphere/AtomSphere.tsx
-index ca0831b..9042a66 100644
+index ca0831b..704b900 100644
 --- a/src/atom/sphere/AtomSphere.tsx
 +++ b/src/atom/sphere/AtomSphere.tsx
 @@ -6,77 +6,134 @@ import type { LivingLook } from "@/atom/living/useLiving";
@@ -93,7 +93,7 @@ index ca0831b..9042a66 100644
 +    function clear() { window.clearTimeout(timer); setSignal(null); }
 +    function onEvent(e: Event) {
 +      // Ignore decorative copies such as the install page illustration.
-+      if (!node.current?.closest("[data-atom-hero],[data-atom-air]")) return;
++      if (!node.current?.closest("[data-atom-hero],[data-atom-air],[data-atom-staff-hero]")) return;
 +      const detail = (e as CustomEvent<PrismSignal>).detail;
 +      if (!detail || !Object.hasOwn(FORMS, detail.key) || detail.key === "picture") return;
 +      clear();
@@ -922,6 +922,325 @@ index 0000000..302dd1e
 +    player.photo=undefined;player.art={key:'idle',dots:[],lines:[]};player.shell=null;player.sprites=[];}
 + };
 +}
+diff --git a/src/atom/sphere/renderer.ts b/src/atom/sphere/renderer.ts
+deleted file mode 100644
+index de93de9..0000000
+--- a/src/atom/sphere/renderer.ts
++++ /dev/null
+@@ -1,200 +0,0 @@
+-import type { LivingState } from "@/atom/living/engine";
+-import { rng } from "@/atom/living/shapes";
+-import { SEQUENCE, buildFigures, type Figure, type SphereShape } from "./shapes";
+-
+-export type SphereInput = { state: LivingState; level: number; speed: number; frozen: boolean; hold: SphereShape | null };
+-/** Ритм образца: фигура держится около 4 секунд и около 2 секунд перетекает в следующую. */
+-export const HOLD_S = 3.9, MORPH_S = 2.1;
+-
+-/** Яркость точки от квадрата расстояния до центра: цвет и белая сердцевина. */
+-const LUT = 64, GLOW = new Float32Array(LUT + 1), CORE = new Float32Array(LUT + 1);
+-for (let i = 0; i < LUT; i++) {
+-  const d = Math.sqrt(i / LUT), c = Math.max(0, 1 - d / 0.45), core = c * c * (3 - 2 * c);
+-  GLOW[i] = ((1 - d) * (1 - d) * 0.6 + core * 0.95) * 255;
+-  CORE[i] = core * 0.34 * 255;
+-}
+-
+-/** Наклон, поворот и крен фигуры. t — секунды с её появления. */
+-function pose(s: SphereShape, t: number): [number, number, number] {
+-  const sway = Math.sin(t * 0.5);
+-  if (s === "brain") return [0.05, 0.3 * Math.sin(t * 0.32), 0];
+-  if (s === "face") return [0.02, 0.12 * sway, 0];
+-  if (s === "robot") return [0.03, 0.1 + 0.12 * sway, 0];
+-  if (s === "galaxy") return [0.06 + 0.055 * Math.min(8, t) + 0.1 * Math.max(0, Math.sin((t - 8) * 0.2)), t * 0.35, 0.2];
+-  if (s === "star") return [0.45 * Math.sin(t * 0.4 + 0.6), 0.45 * Math.cos(t * 0.4), -0.05 * t];
+-  return [0.06 * sway, 0.55 * Math.sin(t * 0.36), 0];
+-}
+-const TINT: Partial<Record<LivingState, [number, number, number, number]>> = {
+-  listening: [0.25, 0.85, 1, 0.3], speaking: [1, 0.72, 0.9, 0.16], error: [1, 0.42, 0.32, 0.5], success: [0.4, 1, 0.75, 0.35],
+-};
+-
+-/** Рисует точки в буфер пикселей обычного canvas: WebGL не нужен. Вне экрана и в фоне кадры не считаются. */
+-export class SphereRenderer {
+-  private ctx: CanvasRenderingContext2D;
+-  private img: ImageData | null = null;
+-  private seed: Float32Array;
+-  private n: number;
+-  private drawN: number;
+-  private slow = 0;
+-  private figures: Record<SphereShape, Figure> | null = null;
+-  private from: Figure | null = null;
+-  private to: Figure | null = null;
+-  private shape: SphereShape = "brain";
+-  private k = 1;
+-  private age = 0;
+-  private t = 0;
+-  private last = 0;
+-  private raf = 0;
+-  private rot: [number, number, number] = [0, 0, 0];
+-  private tint: [number, number, number, number] = [1, 1, 1, 0];
+-  private lvl = 0;
+-  private mouth = 0;
+-  private visible = true;
+-  private dead = false;
+-  private io?: IntersectionObserver;
+-  private wake = () => {
+-    cancelAnimationFrame(this.raf);
+-    this.last = 0;
+-    if (this.dead || !this.figures) return;
+-    if (this.input.frozen) this.draw(0);
+-    else if (this.visible && !document.hidden) this.raf = requestAnimationFrame(this.loop);
+-  };
+-  private loop = (now: number) => {
+-    this.raf = requestAnimationFrame(this.loop);
+-    const dt = this.last ? (now - this.last) / 1000 : 0.033;
+-    if (dt < 0.03) return;
+-    this.last = now;
+-    this.draw(Math.min(0.1, dt));
+-  };
+-
+-  constructor(private canvas: HTMLCanvasElement, private input: SphereInput, private onReady: () => void) {
+-    const ctx = canvas.getContext("2d", { alpha: false });
+-    if (!ctx) throw new Error("Canvas недоступен");
+-    this.ctx = ctx;
+-    this.n = this.drawN = (navigator.hardwareConcurrency || 4) >= 8 ? 8500 : 6000;
+-    const r = rng(9);
+-    this.seed = new Float32Array(this.n * 2).map(() => r());
+-    document.addEventListener("visibilitychange", this.wake);
+-    if ("IntersectionObserver" in window) {
+-      this.io = new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; this.wake(); });
+-      this.io.observe(canvas);
+-    }
+-    void buildFigures(this.n).then((f) => {
+-      if (this.dead) return;
+-      this.figures = f;
+-      this.shape = this.wanted() || "brain";
+-      this.from = this.to = f[this.shape];
+-      this.wake();
+-      this.onReady();
+-    });
+-  }
+-
+-  /** Во время ответа АТОМ показывает лицо и двигает губами. */
+-  private wanted() { return this.input.state === "speaking" ? "face" as const : this.input.hold; }
+-
+-  private go(next: SphereShape) {
+-    const k = this.eased(), blend = (a: Float32Array, b: Float32Array) => a.map((v, i) => v + (b[i] - v) * k);
+-    this.from = k >= 1 ? this.to : { pos: blend(this.from!.pos, this.to!.pos), col: blend(this.from!.col, this.to!.col) };
+-    this.to = this.figures![next];
+-    this.shape = next;
+-    this.age = 0;
+-    this.k = this.input.frozen ? 1 : 0;
+-  }
+-  private eased() { return this.k * this.k * (3 - 2 * this.k); }
+-
+-  setInput(input: SphereInput) {
+-    const frozen = this.input.frozen;
+-    this.input = input;
+-    if (frozen !== input.frozen || input.frozen) this.wake();
+-  }
+-
+-  resize(css: number) {
+-    const px = Math.min(1000, Math.round(css * Math.min(css < 320 ? 3 : 2, Math.max(1, window.devicePixelRatio || 1))));
+-    if (!px || px === this.img?.width) return;
+-    this.canvas.width = this.canvas.height = px;
+-    this.img = this.ctx.createImageData(px, px);
+-    if (this.figures) this.draw(0);
+-  }
+-
+-  private draw(dt: number) {
+-    const { state, level, speed, frozen } = this.input;
+-    const step = dt * Math.min(2.5, Math.max(0.25, speed || 1));
+-    this.t += step;
+-    this.age += step * (state === "thinking" || state === "executing" ? 1.7 : 1);
+-    this.k = Math.min(1, this.k + step / MORPH_S);
+-    const wanted = this.wanted();
+-    if (wanted) { if (wanted !== this.shape) this.go(wanted); }
+-    else if (!frozen && this.k >= 1 && this.age > HOLD_S + MORPH_S) this.go(SEQUENCE[(SEQUENCE.indexOf(this.shape) + 1) % SEQUENCE.length]);
+-    const near = (rate: number) => (frozen ? 1 : 1 - Math.exp(-dt * rate));
+-    const voice = state === "listening" || state === "speaking" ? Math.min(1, Math.max(0, level)) : 0;
+-    this.lvl += (voice - this.lvl) * near(12);
+-    const talk = state === "speaking" ? Math.max(this.lvl, 0.28 + 0.28 * Math.sin(this.t * 11) * Math.sin(this.t * 4.3)) : 0;
+-    this.mouth += (talk - this.mouth) * near(16);
+-    const p = pose(this.shape, this.age), c = TINT[state] || [this.tint[0], this.tint[1], this.tint[2], 0];
+-    for (let i = 0; i < 3; i++) this.rot[i] += Math.atan2(Math.sin(p[i] - this.rot[i]), Math.cos(p[i] - this.rot[i])) * near(3);
+-    for (let i = 0; i < 4; i++) this.tint[i] += (c[i] - this.tint[i]) * near(4);
+-    const began = performance.now();
+-    this.paint();
+-    // Слабое устройство: меньше точек вместо рывков.
+-    if (dt && performance.now() - began > 18) { if (++this.slow > 12 && this.drawN > 2600) { this.drawN = Math.round(this.drawN * 0.85); this.slow = 0; } }
+-    else this.slow = Math.max(0, this.slow - 1);
+-  }
+-
+-  private paint() {
+-    if (!this.img) return;
+-    const px = this.img.width, d = this.img.data, half = px / 2, t = this.t, k = this.eased(), m = Math.sin(this.k * Math.PI);
+-    new Uint32Array(d.buffer).fill(0xff000000);
+-    const A = this.from!.pos, B = this.to!.pos, CA = this.from!.col, CB = this.to!.col, seed = this.seed;
+-    const cy = Math.cos(this.rot[1]), sy = Math.sin(this.rot[1]), cx = Math.cos(this.rot[0]), sx = Math.sin(this.rot[0]), cz = Math.cos(this.rot[2]), sz = Math.sin(this.rot[2]);
+-    const grow = 1 + 0.012 * Math.sin(t * 1.1) + 0.07 * this.lvl, [tr, tg, tb, tk] = this.tint;
+-    // Меньше точек — каждая чуть ярче, чтобы фигура не бледнела. Шаг перемешивает контуры и тело.
+-    const gain = Math.min(1.35, Math.sqrt(8500 / this.drawN));
+-    for (let q = 0; q < this.drawN; q++) {
+-      const i = this.drawN === this.n ? q : (q * 7919) % this.n;
+-      const a = i * 4, c = i * 3, s1 = seed[i * 2], s2 = seed[i * 2 + 1];
+-      let x = A[a] + (B[a] - A[a]) * k, y = A[a + 1] + (B[a + 1] - A[a + 1]) * k, z = A[a + 2] + (B[a + 2] - A[a + 2]) * k;
+-      if (m > 0.001) {
+-        const w = m * (s1 - 0.5) * 1.5, cw = Math.cos(w), sw = Math.sin(w), X = x * cw - z * sw;
+-        z = x * sw + z * cw;
+-        x = X + m * 0.1 * Math.sin(s2 * 41 + t);
+-        y += m * 0.1 * Math.sin(s1 * 57 + t * 1.3);
+-        z += m * 0.1 * Math.cos(s2 * 73 + t);
+-      }
+-      x += 0.005 * Math.sin(t * 0.9 + s2 * 50);
+-      y += 0.005 * Math.cos(t * 0.8 + s1 * 60) + (A[a + 3] + (B[a + 3] - A[a + 3]) * k) * this.mouth * 0.11 * (1 - m);
+-      let X = x * cy + z * sy;
+-      const Z1 = z * cy - x * sy;
+-      let Y = y * cx - Z1 * sx;
+-      const Z = (y * sx + Z1 * cx) * grow;
+-      const X2 = X * cz - Y * sz;
+-      Y = (X * sz + Y * cz) * grow;
+-      X = X2 * grow;
+-      const w = 3.6 / (3.6 - Z), big = s1 > 0.988;
+-      const u = half + X * w * half, v = half - Y * w * half, r = Math.max(0.95, px * (0.0036 + 0.0032 * s2 + (big ? 0.011 : 0)) * w);
+-      const lum = (0.34 + 0.66 * Math.min(1, Math.max(0, Z * 0.5 + 0.5))) * (0.72 + 0.28 * Math.sin(t * (1 + s2 * 2) + s1 * 90)) * gain;
+-      const white = big ? 0.35 : 0;
+-      let cr = CA[c] + (CB[c] - CA[c]) * k, cg = CA[c + 1] + (CB[c + 1] - CA[c + 1]) * k, cb = CA[c + 2] + (CB[c + 2] - CA[c + 2]) * k;
+-      cr += (tr - cr) * tk; cg += (tg - cg) * tk; cb += (tb - cb) * tk;
+-      const hot = cg * lum;
+-      cr = (cr + (1 - cr) * white) * lum; cg = (cg + (1 - cg) * white) * lum; cb = (cb + (1 - cb) * white) * lum;
+-      const x0 = Math.max(0, Math.ceil(u - r)), x1 = Math.min(px - 1, Math.floor(u + r)), y0 = Math.max(0, Math.ceil(v - r)), y1 = Math.min(px - 1, Math.floor(v + r)), inv = LUT / (r * r);
+-      for (let py = y0; py <= y1; py++) {
+-        const dy = (py - v) * (py - v);
+-        for (let qx = x0, o = (py * px + x0) * 4; qx <= x1; qx++, o += 4) {
+-          const e = ((qx - u) * (qx - u) + dy) * inv;
+-          if (e >= LUT) continue;
+-          const g = GLOW[e | 0], h = CORE[e | 0] * hot;
+-          d[o] += cr * g + h; d[o + 1] += cg * g + h; d[o + 2] += cb * g + h;
+-        }
+-      }
+-    }
+-    this.ctx.putImageData(this.img, 0, 0);
+-  }
+-
+-  destroy() {
+-    this.dead = true;
+-    cancelAnimationFrame(this.raf);
+-    this.io?.disconnect();
+-    document.removeEventListener("visibilitychange", this.wake);
+-  }
+-}
+diff --git a/src/atom/sphere/shapes.ts b/src/atom/sphere/shapes.ts
+deleted file mode 100644
+index 0b305db..0000000
+--- a/src/atom/sphere/shapes.ts
++++ /dev/null
+@@ -1,107 +0,0 @@
+-import { cloudFromBinary, proceduralBrain, proceduralFace, rng, type Cloud } from "@/atom/living/shapes";
+-
+-/** Фигуры образца владельца, по порядку показа. Единица — радиус стеклянной сферы. */
+-export const SEQUENCE = ["brain", "face", "robot", "galaxy", "star", "heart"] as const;
+-export type SphereShape = (typeof SEQUENCE)[number];
+-/** pos: x, y, z и подвижность губ (верхняя > 0, нижняя < 0). */
+-export type Figure = { pos: Float32Array; col: Float32Array };
+-type P = [number, number, number];
+-type Put = (p: P, color: P, lip?: number) => void;
+-
+-const TAU = Math.PI * 2;
+-const TEAL: P = [0.2, 0.86, 0.86], BLUE: P = [0.36, 0.5, 1], VIOLET: P = [0.62, 0.42, 0.98], LILAC: P = [0.8, 0.74, 1], ICE: P = [0.66, 0.88, 1], PINK: P = [1, 0.5, 0.68], WHITE: P = [1, 0.92, 1];
+-const mix = (a: P, b: P, k: number): P => { const t = Math.min(1, Math.max(0, k)); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };
+-const dim = (c: P, k: number): P => [c[0] * k, c[1] * k, c[2] * k];
+-
+-function figure(n: number, seed: number, fn: (i: number, r: () => number, put: Put) => void): Figure {
+-  const pos = new Float32Array(n * 4), col = new Float32Array(n * 3), r = rng(seed);
+-  for (let i = 0; i < n; i++)
+-    fn(i, r, (p, c, lip = 0) => { pos.set([p[0], p[1], p[2], lip], i * 4); col.set(c, i * 3); });
+-  return { pos, col };
+-}
+-
+-/** Точка на ломаной: t от 0 до 1. */
+-function along(pts: P[], t: number, closed: boolean): P {
+-  const last = closed ? pts.length : pts.length - 1, k = Math.min(last - 1e-6, t * last), i = Math.floor(k);
+-  return lerp(pts[i], pts[(i + 1) % pts.length], k - i);
+-}
+-const lerp = (a: P, b: P, t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+-
+-const brain = (n: number, src: Cloud) => figure(n, 31, (i, r, put) => {
+-  // Вид сбоку: продольная ось облака становится горизонтальной.
+-  const x = src.pos[i * 3 + 2] * 0.8, y = src.pos[i * 3 + 1] * 0.8, z = -src.pos[i * 3] * 0.8;
+-  const edge = Math.hypot(x, y) + (r() - 0.5) * 0.5;
+-  put([x, y, z], dim(mix(r() < 0.24 ? VIOLET : BLUE, TEAL, (edge - 0.5) * 1.5), 0.95));
+-});
+-
+-// Ориентиры сетки лица MediaPipe.
+-const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+-const EYES = [[33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7], [263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249]];
+-const BROWS = [[70, 63, 105, 66, 107], [300, 293, 334, 296, 336]];
+-const LIPS = [[61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291], [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291]];
+-const INNER = [[78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308], [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308]];
+-const NOSE = [[129, 98, 97], [326, 327, 358]];
+-
+-const face = (n: number, src: Cloud, mesh: boolean) => {
+-  const at = (k: number): P => [src.pos[k * 3] * 0.73, src.pos[k * 3 + 1] * 0.79, src.pos[k * 3 + 2] * 0.5];
+-  const line = (ids: number[]) => ids.map(at);
+-  const smile = (p: P): P => { const u = p[0] / 0.2; return [p[0] * 1.16, p[1] + 0.075 * u * u - 0.03, p[2]]; };
+-  return figure(n, 32, (i, r, put) => {
+-    const j = (): number => (r() - 0.5) * 0.006;
+-    const draw = (p: P, c: P, lip = 0) => put([p[0] + j(), p[1] + j(), p[2] + 0.02], c, lip);
+-    const k = mesh ? i % 25 : 99, side = r() < 0.5 ? 0 : 1;
+-    if (k === 0 || k === 1) return draw(along(line(OVAL), r(), true), dim(ICE, 0.42));
+-    if (k === 2) return draw(along(line(EYES[side]), r(), true), ICE);
+-    if (k === 3) return draw(along(line(BROWS[side]), r(), false), dim(ICE, 0.75));
+-    if (k === 4 || k === 5) return draw(smile(along(line(LIPS[side]), r(), false)), PINK, side ? -1 : 0.3);
+-    if (k === 6) return draw(smile(along(line(INNER[side]), r(), false)), dim(LILAC, 0.8), side ? -0.8 : 0.3);
+-    if (k === 7 && i % 2) return draw(along(line(NOSE[side]), r(), false), dim(ICE, 0.6));
+-    if (k === 7) {
+-      const e = EYES[side].map(at), a = r() * TAU, cx = e.reduce((s, p) => s + p[0], 0) / e.length, cy = e.reduce((s, p) => s + p[1], 0) / e.length;
+-      return draw([cx + Math.cos(a) * 0.03, cy + Math.sin(a) * 0.03, e[4][2]], ICE);
+-    }
+-    const p = at(i);
+-    put([p[0], p[1], p[2]], dim(mix(mix(BLUE, TEAL, r()), VIOLET, r() * 0.7), 0.42));
+-  });
+-};
+-
+-const robot = (n: number) => figure(n, 33, (i, r, put) => {
+-  const k = i % 20, side = r() < 0.5 ? -1 : 1, a = r() * TAU;
+-  if (k < 2) { const d = Math.sqrt(r()); return put([side * 0.275 + Math.cos(a) * d * 0.078, 0.08 + Math.sin(a) * d * 0.125, 0.3], dim(TEAL, 0.95)); }
+-  if (k === 2) { const u = r() * 2 - 1; return put([u * 0.26, -0.255 + 0.065 * u * u + (r() - 0.5) * 0.018, 0.3], WHITE, u * u < 0.8 ? -0.35 : 0); }
+-  if (k === 3) return i % 40 === 3
+-    ? put([(r() - 0.5) * 0.012, 0.5 + r() * 0.2, 0], ICE)
+-    : put([Math.cos(a) * 0.068 * Math.sqrt(r()), 0.765 + Math.sin(a) * 0.068 * Math.sqrt(r()), 0], mix(ICE, LILAC, r()));
+-  if (k === 4) return put([side * 0.71, 0.01 + Math.cos(a) * 0.185, Math.sin(a) * 0.12], ICE);
+-  // Скруглённый корпус: больше точек у края, как у стеклянной оболочки.
+-  const d = Math.pow(r(), 0.32), q = 5, c = Math.cos(a), h = Math.sin(a), edge = d / Math.pow(Math.abs(c) ** q + Math.abs(h) ** q, 1 / q);
+-  const x = c * edge * 0.665, y = h * edge * 0.49;
+-  put([x, y, (r() < 0.5 ? -1 : 1) * 0.26 * Math.sqrt(1 - d * d)], dim(mix(TEAL, VIOLET, 0.5 + (x * 0.7 - y * 0.8) + (r() - 0.5) * 0.7), 0.35 + 0.45 * d));
+-});
+-
+-const galaxy = (n: number) => figure(n, 34, (i, r, put) => {
+-  const d = Math.pow(r(), 0.62), arm = ((i % 2) * TAU) / 2, a = arm + d * 5.2 + (r() - 0.5) * (r() < 0.65 ? 0.9 : 5);
+-  const c = mix(mix(WHITE, VIOLET, d * 2.2), TEAL, (d - 0.55) * 2.4);
+-  put([Math.cos(a) * d * 0.78, (r() - 0.5) * 0.1 * (1 - d * 0.75), Math.sin(a) * d * 0.78], dim(c, 0.75));
+-});
+-
+-/** Лента вдоль замкнутой кривой: ширина уходит в глубину и видна при повороте. */
+-const ribbon = (n: number, seed: number, curve: (t: number) => [number, number], width: (t: number) => P, color: (t: number, w: number, r: () => number) => P) =>
+-  figure(n, seed, (_i, r, put) => {
+-    const t = r() * TAU, w = r() * 2 - 1, [x, y] = curve(t), s = width(t), j = () => (r() - 0.5) * 0.01;
+-    put([x + s[0] * w + j(), y + s[1] * w + j(), s[2] * w], color(t, w, r));
+-  });
+-const star = (n: number) => ribbon(n, 35,
+-  (t) => { const d = 0.6 + 0.16 * Math.cos(5 * t); return [Math.sin(t) * d, Math.cos(t) * d]; },
+-  (t) => { const s = 0.075 * Math.sin(5 * t + 0.8); return [Math.sin(t) * s, Math.cos(t) * s, 0.13]; },
+-  (t, w, r) => dim(mix(TEAL, VIOLET, 0.5 + 0.75 * Math.sin(t - 0.6) + (r() - 0.5) * 0.4), 0.72 + 0.2 * Math.abs(w)));
+-const heart = (n: number) => ribbon(n, 36,
+-  (t) => [(16 * Math.sin(t) ** 3) / 23, (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 21.5 + 0.06],
+-  () => [0, 0, 0.17],
+-  (t, _w, r) => dim(mix(mix(BLUE, ICE, r()), VIOLET, 0.35 + 0.6 * Math.sin(t) + (r() - 0.5) * 0.4), 0.72));
+-
+-export async function buildFigures(n: number): Promise<Record<SphereShape, Figure>> {
+-  const buf = await fetch("/atom-ai/living/shapes.bin").then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+-  const b = buf && cloudFromBinary(buf, 0, n), f = buf && cloudFromBinary(buf, 1, n);
+-  return { brain: brain(n, b || proceduralBrain(n)), face: face(n, f || proceduralFace(n), !!f), robot: robot(n), galaxy: galaxy(n), star: star(n), heart: heart(n) };
+-}
 diff --git a/src/atom/sphere/signals.ts b/src/atom/sphere/signals.ts
 new file mode 100644
 index 0000000..68aa454
@@ -981,15 +1300,24 @@ index 4fd9aa9..7e43c9c 100644
 +}
 +[data-prism-lit], [data-prism-attach] { outline: 1px solid #79ddff; box-shadow: 0 0 22px #55abff38; }
 diff --git a/src/components/app/VoiceMode.tsx b/src/components/app/VoiceMode.tsx
-index 7d7625a..5da7334 100644
+index 7d7625a..d1f4baa 100644
 --- a/src/components/app/VoiceMode.tsx
 +++ b/src/components/app/VoiceMode.tsx
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
 +import { localPrism, signalPrism } from "@/atom/sphere/signals";
++import { emptyMemory, isRecallQuestion, memorable, recallAnswer } from "@/atom/memory/memory";
  import { depthReceipt } from "./chat-depth";
  import { mediaIntent, specialIntent } from "@/lib/api";
  import { useCallback, useEffect, useRef, useState } from "react";
-@@ -71,6 +72,7 @@ const VoiceMode = () => {
+@@ -54,6 +56,7 @@ const VoiceMode = () => {
+   const [error, setError] = useState("");
+   const [chatId, setChatId] = useState<number | undefined>();
+   const activeChat = useRef<number | undefined>(undefined);
++  const firstPhrase = useRef<string | null>(null);
+   const [auto, setAuto] = useState(true);
+   const [prefs] = usePrefs();
+   const rec = useRecorder();
+@@ -71,6 +74,7 @@ const VoiceMode = () => {
    const stopAudio = speak.stop;
    const cancelMic = rec.cancel;
    const finish = useCallback(() => {
@@ -997,11 +1325,22 @@ index 7d7625a..5da7334 100644
      ++turnRef.current;
      window.clearTimeout(delayed.current);
      stopAudio();
-@@ -141,6 +143,13 @@ const VoiceMode = () => {
+@@ -84,6 +88,7 @@ const VoiceMode = () => {
+     const reset = () => {
+       finish();
+       activeChat.current = undefined;
++      firstPhrase.current = null;
+       setChatId(undefined);
+       setAnswer("");
+       setHeard("");
+@@ -141,6 +146,16 @@ const VoiceMode = () => {
          return;
        }
        setHeard(text);
-+      const visualReply = localPrism(text);
++      const visualReply = isRecallQuestion(text)
++        ? recallAnswer({ ...emptyMemory(), first: firstPhrase.current })
++        : localPrism(text);
++      firstPhrase.current ??= memorable(text);
 +      if (visualReply) {
 +        setAnswer(visualReply);
 +        setState("IDLE");
@@ -1011,6 +1350,23 @@ index 7d7625a..5da7334 100644
        setAnswer("");
        setState("THINKING");
        const studio =
+@@ -211,6 +226,7 @@ const VoiceMode = () => {
+   }, [speak.error]);
+ 
+   const onOrb = () => {
++    speak.prime();
+     if (state === "ERROR" && speak.replayId) {
+       void replay();
+       return;
+@@ -334,7 +350,7 @@ const VoiceMode = () => {
+           )}
+           {(state === "IDLE" || state === "ERROR") && (
+             <button
+-              onClick={() => void listen()}
++              onClick={() => { speak.prime(); void listen(); }}
+               className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground"
+             >
+               <Icon name="Mic" size={16} /> Говорить
 diff --git a/src/components/assistant/AtomAssistantDock.tsx b/src/components/assistant/AtomAssistantDock.tsx
 index 2d57033..6a98ba3 100644
 --- a/src/components/assistant/AtomAssistantDock.tsx
@@ -1061,6 +1417,53 @@ index 2d57033..6a98ba3 100644
                  level={level}
                  className="pointer-events-none w-full"
                />
+diff --git a/src/components/assistant/AtomAssistantProvider.tsx b/src/components/assistant/AtomAssistantProvider.tsx
+index 6ee67ad..8c79ce7 100644
+--- a/src/components/assistant/AtomAssistantProvider.tsx
++++ b/src/components/assistant/AtomAssistantProvider.tsx
+@@ -26,6 +26,7 @@ function useAtomShown() {
+ 
+ function SiteDock({ bridge }: { bridge: ReturnType<typeof createHeroBridge> }) {
+   const path = useRouterState({ select: state => state.location.pathname });
++  const talkPage = path === "/" || path.replace(/\/$/, "") === "/atom";
+   const shown = useAtomShown();
+   const [ownerId, setOwnerId] = useState<number | null>(null);
+   const [unconfirmed, setUnconfirmed] = useState(false);
+@@ -38,13 +39,13 @@ function SiteDock({ bridge }: { bridge: ReturnType<typeof createHeroBridge> }) {
+       pending = new AbortController();
+       const { signal } = pending;
+       const token = getToken();
+-      if (known !== token || !token || path !== "/") {
++      if (known !== token || !token || !talkPage) {
+         setOwnerId(null);
+         setUnconfirmed(false);
+         setDismissed(false);
+       }
+       known = token;
+-      if (!token || path !== "/") return;
++      if (!token || !talkPage) return;
+       const valid = () => !signal.aborted && getToken() === token;
+       void api.me().then(async ({user}) => {
+         if (!valid()) return;
+@@ -73,15 +74,15 @@ function SiteDock({ bridge }: { bridge: ReturnType<typeof createHeroBridge> }) {
+       window.removeEventListener("atom-auth-change", check);
+       window.removeEventListener("focus", check);
+     };
+-  }, [path]);
+-  if (path === "/" && ownerId !== null) return (
++  }, [talkPage]);
++  if (talkPage && ownerId !== null) return (
+     <Suspense fallback={null}><OwnerHome key={ownerId} /></Suspense>
+   );
+   if (!shown) return null;
+   return (
+     <>
+       <AtomAssistantDock bridge={bridge} />
+-      {path === "/" && unconfirmed && !dismissed && (
++      {talkPage && unconfirmed && !dismissed && (
+         <aside role="status" data-home-voice-budget="unconfirmed"
+           className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 z-40 w-[min(22rem,calc(100vw-7rem))] rounded-2xl border border-border bg-card p-4 text-sm leading-5 text-foreground shadow-lg">
+           <strong>Платный голос на паузе</strong>
 diff --git a/src/components/assistant/OrbTask.tsx b/src/components/assistant/OrbTask.tsx
 index bc8af6a..e2594cf 100644
 --- a/src/components/assistant/OrbTask.tsx
@@ -1157,28 +1560,95 @@ index ae458da..241b10c 100644
                  level={mic.level}
                  className="pointer-events-none w-full"
                />
+diff --git a/src/components/staff/atom/AtomPage.tsx b/src/components/staff/atom/AtomPage.tsx
+index 866bf1b..5550b25 100644
+--- a/src/components/staff/atom/AtomPage.tsx
++++ b/src/components/staff/atom/AtomPage.tsx
+@@ -84,6 +84,7 @@ const Dialog = () => {
+     tap,
+     living,
+     stopAll,
++    flow,
+   } = useAtom();
+   const heroPress = useOrbPress(tap, () => {
+     if (mic.listening || mic.sttBusy || busy || speaking || preparing)
+@@ -147,6 +148,8 @@ const Dialog = () => {
+               state={mic.listening ? "listening" : state}
+               level={mic.listening ? mic.level : level}
+               look={living.look}
++              phase={flow.task?.phase}
++              kind={flow.visualKind}
+               className="pointer-events-none w-full"
+             />
+           </button>
 diff --git a/src/components/staff/atom/AtomSession.tsx b/src/components/staff/atom/AtomSession.tsx
-index 11172a7..3c8031c 100644
+index 11172a7..5292094 100644
 --- a/src/components/staff/atom/AtomSession.tsx
 +++ b/src/components/staff/atom/AtomSession.tsx
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
 +import { localPrism, signalPrism } from "@/atom/sphere/signals";
++import { emptyMemory, isRecallQuestion, memorable, recallAnswer } from "@/atom/memory/memory";
  import {
    financeCommand,
    financeNavigation,
-@@ -682,6 +683,7 @@ export const AtomSessionProvider = ({
+@@ -101,6 +103,9 @@ export const siteSpeech = async (
+   }
+   return requestSiteSpeech(body, token);
+ };
++/** Экранная защита. Жёсткий лимит Staff ставит серверный патч docs/patches/staff-day-cap.patch. */
++const STAFF_DAY_KOP = 100000;
++const STAFF_FULL = "Дневной лимит Staff 1000 ₽ израсходован. Платный голос остановлен до 00:00 по Москве.";
+ export const playRate = (v: unknown) =>
+   typeof v === "number" && Number.isFinite(v) && v >= 0.5 && v <= 2 ? v : 1;
+ 
+@@ -370,6 +375,8 @@ export const AtomSessionProvider = ({
+     [diagnostics],
+   );
+   const [interruptEnabled, setInterruptEnabled] = useState(false);
++  // A phone reroutes sound while its microphone is open: there a tap interrupts instead.
++  useEffect(() => setInterruptEnabled(window.matchMedia("(pointer: fine)").matches), []);
+   const allowInterrupt = useRef(false);
+   allowInterrupt.current = interruptEnabled;
+   const meterValue = useRef(0);
+@@ -571,6 +578,8 @@ export const AtomSessionProvider = ({
+     };
+   }, [front, owner]);
+   const modes = front ? frontModes : home?.voice_modes;
++  const staffFull = useRef(false);
++  staffFull.current = owner && !front && (home?.budget?.total_spent_kop ?? 0) >= STAFF_DAY_KOP;
+   const [speakEnabled, setSpeakEnabled] = useState(front);
+   const [dockOpen, setDockOpen] = useState(false);
+   const reportPath = useRef<string | null>(null);
+@@ -681,7 +690,8 @@ export const AtomSessionProvider = ({
+       });
    }, [front]);
  
-   const cancelTurn = useCallback(() => {
-+    signalPrism("idle");
+-  const cancelTurn = useCallback(() => {
++  const cancelTurn = useCallback((keepForm = false) => {
++    if (!keepForm) signalPrism("idle");
      diagnostics.cancel();
      clearTimeout(playbackTimer.current);
      silence();
-@@ -1449,6 +1451,23 @@ export const AtomSessionProvider = ({
+@@ -1174,6 +1184,7 @@ export const AtomSessionProvider = ({
+       }
+       setPreparing(true);
+       try {
++        if (staffFull.current) throw new Error(STAFF_FULL);
+         if (LOOKS_SECRET.test(text)) {
+           diagnostics.cancel();
+           lat.current.finish();
+@@ -1449,6 +1460,30 @@ export const AtomSessionProvider = ({
            setVoiceNote("Завершите или скройте текущую задачу.");
            return;
          }
-+        const visualReply = localPrism(text);
++        const first = isRecallQuestion(text)
++          ? [...oldTurns.current, ...turnsRef.current].find((t) => t.role === "user" && memorable(t.text))
++          : undefined;
++        const visualReply = !isRecallQuestion(text)
++          ? localPrism(text)
++          : olderBefore !== null
++            ? "Начало этого диалога ещё не загружено. Откройте ранние сообщения и повторите."
++            : recallAnswer({ ...emptyMemory(), first: first ? memorable(first.text) : null });
 +        if (visualReply) {
 +          if (fromInput) setDraft("");
 +          if (parseLook(text)?.type === "reset") {
@@ -1198,6 +1668,70 @@ index 11172a7..3c8031c 100644
          const plan = owner && orbPlan(text);
          if (plan && flow.begin(plan)) {
            if (fromInput) setDraft("");
+@@ -1912,12 +1947,16 @@ export const AtomSessionProvider = ({
+     async (auto = false, interrupt = false) => {
+       if (document.hidden || (interrupt && !serverStt)) return;
+       if (!auto) talkRun.current = { startedAt: Date.now(), turns: 1 };
+-      if (!interrupt) cancelTurn();
++      if (!interrupt) cancelTurn(auto);
+       const current = captureTurn();
+       listenTurn.current = current;
+       transcriptRef.current = "";
+       setTranscript("");
+       setMicError("");
++      if (staffFull.current) {
++        setMicError(STAFF_FULL);
++        return;
++      }
+       const request = modesRequest.current;
+       const selected = owner && front ? await request : staffModes.current;
+       if (!current() || document.hidden) return;
+diff --git a/src/hooks/use-speak.ts b/src/hooks/use-speak.ts
+index 584f7cd..8e51f68 100644
+--- a/src/hooks/use-speak.ts
++++ b/src/hooks/use-speak.ts
+@@ -12,6 +12,8 @@ export function useSpeak() {
+   const [replayId, setReplayId] = useState<number | null>(null);
+   const [error, setError] = useState("");
+   const audioRef = useRef<HTMLAudioElement | null>(null);
++  // Unlocked by a tap and reused: phones refuse a new element created after the network wait.
++  const player = useRef<HTMLAudioElement | null>(null);
+   const cancelRef = useRef(0);
+   const cancelStart = useRef<(() => void) | null>(null);
+   // Only for the current account and mounted view. No persistent audio cache.
+@@ -53,6 +55,15 @@ export function useSpeak() {
+     };
+   }, [stop]);
+ 
++  /** Call synchronously inside the tap. Silent clip, no request. */
++  const prime = useCallback(() => {
++    if (player.current) return;
++    const a = new Audio();
++    player.current = a;
++    a.src = "data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==";
++    void a.play().catch(() => undefined);
++  }, []);
++
+   const play = useCallback(
+     async (
+       messageId: number,
+@@ -97,7 +108,8 @@ export function useSpeak() {
+         if (!current()) return null;
+         if (!url) throw new Error("Озвучка ещё не готова. Проверьте задание в истории.");
+         ready.current = { id: messageId, url };
+-        const audio = new Audio(url);
++        const audio = player.current ?? new Audio();
++        audio.src = url;
+         audio.playbackRate = preferences().speed || 1;
+         audioRef.current = audio;
+         audio.onended = () => {
+@@ -147,5 +159,5 @@ export function useSpeak() {
+     return play(clip.id, clip.url, onEnd);
+   }, [play, replayId]);
+ 
+-  return { play, stop, replay, replayId, speakingId, loadingId, error, audioRef };
++  return { play, prime, stop, replay, replayId, speakingId, loadingId, error, audioRef };
+ }
 diff --git a/src/hooks/use-voice-meter.ts b/src/hooks/use-voice-meter.ts
 index 5fe56ba..5f87cd1 100644
 --- a/src/hooks/use-voice-meter.ts
@@ -1276,3 +1810,313 @@ index 6f17a72..d07cd74 100644
    markTimer = window.setTimeout(clearHighlight, 2600);
    return true;
  }
+diff --git a/src/lib/site-speech-contract.ts b/src/lib/site-speech-contract.ts
+index a7b62e6..278e757 100644
+--- a/src/lib/site-speech-contract.ts
++++ b/src/lib/site-speech-contract.ts
+@@ -123,7 +123,7 @@ export async function requestSiteSpeech(
+     res = await f("/api/atom/speak", {
+       method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
+       headers: { "Content-Type": "application/json", "X-Auth-Token": token },
+-      body: JSON.stringify(body), signal: AbortSignal.timeout(45000),
++      body: JSON.stringify({ ...body, session: token }), signal: AbortSignal.timeout(45000),
+     });
+   } catch {
+     throw new Error("Не удалось подтвердить итог озвучки. Повтор не выполнялся.");
+diff --git a/src/routes/api.atom.speak.tsx b/src/routes/api.atom.speak.tsx
+index 3af13fb..6c1bfac 100644
+--- a/src/routes/api.atom.speak.tsx
++++ b/src/routes/api.atom.speak.tsx
+@@ -5,12 +5,13 @@ import type { SiteSpeechBody } from "../server/atom-speech-core";
+ const J = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Atom-Speech-Contract": SITE_SPEECH_CONTRACT, "X-Content-Type-Options": "nosniff" };
+ const reply = (status: number, error: string) => new Response(JSON.stringify({ error }), { status, headers: J });
+ async function post({ request }: { request: Request }) {
+-  const token = request.headers.get("x-auth-token") || "";
+-  if (!token || token.length > 96) return reply(401, "Нужен вход владельца");
+   let value: unknown;
+   try {
+     value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await boundedBytes(request, 20000)));
+   } catch (e) { return reply((e as Error).message === "body_limit" ? 413 : 400, "Неверный или слишком длинный запрос"); }
++  // The published site proxy drops X-Auth-Token, so the same-origin client also sends the session in the body.
++  const token = request.headers.get("x-auth-token") || (objectValue(value) && typeof value.session === "string" ? value.session : "");
++  if (!token || token.length > 96) return reply(401, "Нужен вход владельца");
+   if (!objectValue(value) || typeof value.text !== "string" || !value.text.trim() || value.text.length > 1200 ||
+       typeof value.request_id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(value.request_id) ||
+       typeof value.surface !== "string" || !["home", "staff"].includes(value.surface) ||
+diff --git a/src/server/atom-speech-core.ts b/src/server/atom-speech-core.ts
+index 8e12039..0826a03 100644
+--- a/src/server/atom-speech-core.ts
++++ b/src/server/atom-speech-core.ts
+@@ -28,8 +28,8 @@ function safeEndpoint(raw: string): URL | null {
+   } catch { return null; }
+ }
+ function validPayload(p: unknown): p is Record<string, unknown> {
+-  return objectValue(p) && Object.keys(p).sort().join(",") === "input,language_code,model,response_format,voice" &&
+-    p.model === SITE_MODEL && p.voice === SITE_VOICE && p.language_code === "ru" &&
++  return objectValue(p) && ["input,language_code,model,response_format,voice", "input,model,response_format,voice"].includes(Object.keys(p).sort().join(",")) &&
++    p.model === SITE_MODEL && p.voice === SITE_VOICE && (p.language_code === undefined || p.language_code === "ru") &&
+     p.response_format === "mp3" && typeof p.input === "string" && p.input.length > 0 && p.input.length <= 1200;
+ }
+ function usageJson(value: unknown): string {
+@@ -53,9 +53,10 @@ export function parseProviderAudio(type: string, bytes: Uint8Array): { audio?: U
+   if (!objectValue(j)) return { usage: "" };
+   const usage = usageJson(j.usage);
+   if ((j.voice != null && j.voice !== SITE_VOICE) || (j.model != null && j.model !== SITE_MODEL) ||
+-      !["audio/mpeg", "audio/mp3"].includes(mime(String(j.contentType ?? j.content_type ?? ""))) ||
+-      typeof j.audio !== "string") return { usage };
+-  const raw = j.audio.trim().replace(/^data:audio\/(mpeg|mp3);base64,/, "");
++      !["", "audio/mpeg", "audio/mp3"].includes(mime(String(j.contentType ?? j.content_type ?? "")))) return { usage };
++  const encoded = j.audio ?? j.b64_json;
++  if (typeof encoded !== "string") return { usage };
++  const raw = encoded.trim().replace(/^data:audio\/(mpeg|mp3);base64,/, "");
+   if (!raw || raw.length > Math.ceil(SITE_AUDIO_MAX / 3) * 4 || raw.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw))
+     return { usage };
+   const out = Buffer.from(raw, "base64");
+@@ -134,12 +135,14 @@ export async function executeSiteSpeech(config: Settings, token: string, body: S
+     await settle("uncertain", "site_invalid_begin");
+     return { status: 502, error: "Сервер не подтвердил параметры. Запрос не отправлен." };
+   }
++  // MiniMax accepts exactly these four fields. Staff may still add language_code.
++  const { model, input, voice, response_format } = b.payload;
+   let r: Response;
+   const u = new URL(base.toString().replace(/\/$/, "") + "/audio/speech");
+   try {
+     r = await f(u, { method: "POST", cache: "no-store", redirect: "error", credentials: "omit",
+       headers: { Authorization: "Bearer " + config.key, "Content-Type": "application/json", Accept: "application/json, audio/mpeg" },
+-      body: JSON.stringify(b.payload), signal: AbortSignal.timeout(24000) });
++      body: JSON.stringify({ model, input, voice, response_format }), signal: AbortSignal.timeout(24000) });
+   } catch {
+     await settle("uncertain", "site_network");
+     return { status: 502, error: "Нет подтверждённого ответа голосового сервиса. Повтор не выполнялся." };
+diff --git a/tests/atom/chat-quote-contract.mjs b/tests/atom/chat-quote-contract.mjs
+index 4c0c8b0..a9424b8 100644
+--- a/tests/atom/chat-quote-contract.mjs
++++ b/tests/atom/chat-quote-contract.mjs
+@@ -1,7 +1,8 @@
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+-import {createJiti} from 'jiti';
++import * as jitiModule from 'jiti';
+ import {fileURLToPath} from 'node:url';
++const createJiti = jitiModule.createJiti ?? ((url, options) => { const load = jitiModule.default(url, { ...options, interopDefault: true }); return { import: async (p) => load(p) }; });
+ const jiti = createJiti(import.meta.url, {
+   alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) },
+   tryNative: false,
+diff --git a/tests/atom/client-stt-contract.mjs b/tests/atom/client-stt-contract.mjs
+index 9591d36..4f5488b 100644
+--- a/tests/atom/client-stt-contract.mjs
++++ b/tests/atom/client-stt-contract.mjs
+@@ -1,7 +1,8 @@
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+-import {createJiti} from 'jiti';
++import * as jitiModule from 'jiti';
+ import {fileURLToPath} from 'node:url';
++const createJiti = jitiModule.createJiti ?? ((url, options) => { const load = jitiModule.default(url, { ...options, interopDefault: true }); return { import: async (p) => load(p) }; });
+ const jiti = createJiti(import.meta.url, {
+   alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) },
+   tryNative: false,
+diff --git a/tests/atom/owner-speech-contract.mjs b/tests/atom/owner-speech-contract.mjs
+index cfa434e..bb615e6 100644
+--- a/tests/atom/owner-speech-contract.mjs
++++ b/tests/atom/owner-speech-contract.mjs
+@@ -1,8 +1,8 @@
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+ import {readFileSync} from 'node:fs';
+-import {createJiti} from 'jiti';
+-const {resolveOwnerSpeech,OWNER_SPEECH_CONTRACT,OWNER_SPEECH_MODEL,OWNER_SPEECH_VOICE}=await createJiti(import.meta.url).import('../../src/lib/voice-turn.ts');
++import * as jitiModule from 'jiti';
++const {resolveOwnerSpeech,OWNER_SPEECH_CONTRACT,OWNER_SPEECH_MODEL,OWNER_SPEECH_VOICE}=await (jitiModule.createJiti??(url=>{const load=jitiModule.default(url,{interopDefault:true});return {import:async p=>load(p)}}))(import.meta.url).import('../../src/lib/voice-turn.ts');
+ const audio=readFileSync(new URL('./voice-silence.base64',import.meta.url),'utf8').trim();
+ const uri='data:audio/mpeg;base64,'+audio;
+ const identity={model:OWNER_SPEECH_MODEL,voice:OWNER_SPEECH_VOICE};
+diff --git a/tests/atom/site-speech-contract.mjs b/tests/atom/site-speech-contract.mjs
+index 76cb333..35b827f 100644
+--- a/tests/atom/site-speech-contract.mjs
++++ b/tests/atom/site-speech-contract.mjs
+@@ -1,8 +1,8 @@
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+ import {readFileSync} from 'node:fs';
+-import {createJiti} from 'jiti';
+-const jiti=createJiti(import.meta.url);
++import * as jitiModule from 'jiti';
++const jiti=(jitiModule.createJiti??(url=>{const load=jitiModule.default(url,{interopDefault:true});return {import:async p=>load(p)}}))(import.meta.url);
+ const {executeSiteSpeech,beginSignature,parseProviderAudio}=await jiti.import('../../src/server/atom-speech-core.ts');
+ const {requestSiteSpeech,SITE_SPEECH_CONTRACT:CONTRACT,SITE_AUDIO_MAX:MAX,SITE_VOICE:VOICE,SITE_MODEL:MODEL,boundedBytes}=await jiti.import('../../src/lib/site-speech-contract.ts');
+ const audio=Buffer.from(readFileSync(new URL('./voice-silence.base64',import.meta.url),'utf8').trim(),'base64');
+@@ -229,3 +229,13 @@ test('home client must not fallback to unverified media after missing or pre-dis
+   assert.equal(requests,1);
+  }
+ });
++
++test('provider receives exactly four fields; b64_json and JSON without a type are accepted',async()=>{
++ for(const provider of [mp3,()=>response({b64_json:audio.toString('base64')}),()=>response({audio:audio.toString('base64')})]){
++  const x=fixture({provider});assert.equal((await executeSiteSpeech(config,token,body,x.f)).status,200);
++  assert.deepEqual(x.providers()[0].sent,{model:MODEL,input:body.text,voice:VOICE,response_format:'mp3'});assert.equal(x.providers().length,1);
++ }
++});
++test('client also sends the session in the body for proxies that drop the header',async()=>{
++ await assert.rejects(requestSiteSpeech(body,token,async(_,o)=>{assert.equal(JSON.parse(o.body).session,token);return new Response(null,{status:500});}));
++});
+diff --git a/tests/browser/atom-voice.run.mjs b/tests/browser/atom-voice.run.mjs
+new file mode 100644
+index 0000000..108ac3d
+--- /dev/null
++++ b/tests/browser/atom-voice.run.mjs
+@@ -0,0 +1,114 @@
++// Полный путь на фикстурах: WAV-микрофон → настоящий VAD → STT → ответ → MP3 → playing → следующая реплика.
++// Сервер и поставщик подменены, расходов нет. Запуск: PW=/путь/node_modules/playwright node tests/browser/atom-voice.run.mjs
++import { createRequire } from "node:module";
++import { execFileSync } from "node:child_process";
++import fs from "node:fs";
++const { chromium } = createRequire(import.meta.url)(process.env.PW || "playwright");
++fs.mkdirSync("/tmp/shots", { recursive: true });
++const ff = (...a) => execFileSync("ffmpeg", ["-v", "error", "-y", ...a]);
++ff("-f", "lavfi", "-i", "aevalsrc='if(between(t,1.2,2.6),0.5*sin(2*PI*180*t)*(0.6+0.4*sin(2*PI*5*t)),0)':d=9:s=48000", "/tmp/mic.wav");
++ff("-f", "lavfi", "-i", "aevalsrc='0.4*sin(2*PI*160*t)*(0.5+0.5*sin(2*PI*4*t))':d=1.6:s=32000", "-b:a", "64k", "-write_xing", "0", "-id3v2_version", "0", "/tmp/answer.mp3");
++const mp3 = fs.readFileSync("/tmp/answer.mp3");
++ff("-stream_loop", "8", "-i", "/tmp/answer.mp3", "-c", "copy", "-write_xing", "0", "-id3v2_version", "0", "/tmp/long.mp3");
++const longMp3 = fs.readFileSync("/tmp/long.mp3");
++const names = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync("backend/func2url.json", "utf8"))).map(([k, v]) => [new URL(v).pathname, k]));
++const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
++const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=/tmp/mic.wav"] });
++let failed = 0;
++const ok = (name, pass, info = "") => { if (!pass) failed++; console.log(pass ? "PASS" : "FAIL", name, info); };
++async function open(path, { role = "OWNER", said = ["Как дела с проектом"], speak = 200, mobile = false, long = false } = {}) {
++  const ctx = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: mobile, isMobile: mobile, permissions: ["microphone"] });
++  const page = await ctx.newPage(); const log = [], errors = []; let n = 0;
++  page.on("pageerror", (e) => errors.push(e.message.slice(0, 200)));
++  await page.addInitScript((r) => {
++    if (r) sessionStorage.setItem("atom-token", "a2.fixture-aaaaaaaaaaaaaaaaaaaaaaaa");
++    window.__ev = []; window.__browserVoice = 0; window.__decoded = 0;
++    const play = HTMLMediaElement.prototype.play;
++    HTMLMediaElement.prototype.play = function () { if (!this.__w) { this.__w = 1; for (const k of ["playing", "ended", "pause"]) this.addEventListener(k, () => { if (!this.src.startsWith("data:audio/wav")) window.__ev.push([k, performance.now()]); }); } return play.call(this); };
++    if (window.speechSynthesis) speechSynthesis.speak = () => { window.__browserVoice++; };
++    const d = BaseAudioContext.prototype.decodeAudioData; BaseAudioContext.prototype.decodeAudioData = function (...a) { window.__decoded++; return d.apply(this, a); };
++  }, role);
++  await page.route("https://functions.poehali.dev/**", async (route) => {
++    const u = new URL(route.request().url()), f = names[u.pathname], a = u.searchParams.get("action"), at = Date.now();
++    let b = { ok: true, items: [] };
++    if (a === "client_contract") b = { service: f, contract: "atom-8b1" };
++    if (a === "me") b = { user: { id: 1, email: "o@fixture.invalid", name: "Владелец", role, plan: "FREE", balance_kop: 0, bonus_kop: 0 }, perms: ["atom", "dashboard"] };
++    if (a === "voice_info") b = { service: "staff", revision: "atom-voice-inline-v1", tts_route: "media-async-v2", receipt_revision: "atom-voice-receipts-v1", playback: 1, site_speech_contract: "atom-site-speech-v2", home_cap_kop: 30000, voice_modes: 1 };
++    if (a === "budget_info") b = { service: "staff", revision: "atom-owner-budget-v2", memory: "atom-owner-memory-v2", tts: "speech-v2" };
++    if (a === "atom_voice_modes") b = { stt: "server", tts: "server" };
++    if (a === "atom_home") b = { voice: { autoplay: true, stt_model: "", tts_model: "", tts_voice: "Deep_Voice_Man" }, voice_modes: { stt: "server", tts: "server", budget_kop: null, spent_kop: 0 }, perms: ["atom"], day: {}, sessions: [], tz: "Europe/Moscow", updated_at: "", ai_ready: true, model: "", orb_style: "sphere", budget: null };
++    if (a === "atom_stt") { await new Promise((r) => setTimeout(r, 80)); b = { text: said[Math.min(n++, said.length - 1)] }; }
++    if (a === "atom_ask") { await new Promise((r) => setTimeout(r, 120)); b = { session_id: "s1", text: "Проект идёт по плану.", card: null, source: "model", model: "fixture", cost_kop: 0, ms: 1, tool: null }; }
++    if (a === "catalog_summary") b = { total: 0, working: 0, counts: {}, featured: [], faq: [], banner: null, orb_style: "sphere", living: { enabled: true, preset: 151, auto: false, interval: 35, speed: 1 }, content: {} };
++    if (a === "stt") b = { text: said[Math.min(n++, said.length - 1)] };
++    if (a === "quote") b = { free: true, model: "fixture", reserve_kop: 0, estimate_kop: 0, available_kop: 0, input_tag: "a".repeat(64) };
++    if (f === "chat" && a === "list") b = { chats: [] };
++    if (a === "summary") b = { plan: "FREE", balance_kop: 0, bonus_kop: 0, sub_credits_kop: 0, reserved_kop: 0, operations: [], payments: [] };
++    if (a === "send") b = { chat_id: 5, message: { id: 7, content: "Проект идёт по плану.", role: "assistant" } };
++    if (f === "generate" && a === "speak" || a === "tts") b = { url: "https://cdn.fixture.invalid/answer.mp3" };
++    log.push({ a, f, at, done: Date.now(), size: (route.request().postData() || "").length });
++    await route.fulfill({ status: role ? 200 : (["me"].includes(a) ? 401 : 200), headers: cors, contentType: "application/json", body: JSON.stringify(b) });
++  });
++  await page.route("**/api/atom/speak", async (route) => {
++    const at = Date.now(), body = route.request().postDataJSON(); await new Promise((r) => setTimeout(r, 100)); log.push({ a: "speak", at, done: Date.now(), session: !!body.session, text: body.text, surface: body.surface });
++    if (speak !== 200) return route.fulfill({ status: speak, headers: { "x-atom-speech-contract": "atom-site-speech-v2" }, contentType: "application/json", body: '{"error":"x"}' });
++    return route.fulfill({ status: 200, headers: { "x-atom-speech-contract": "atom-site-speech-v2", "x-atom-voice": "Deep_Voice_Man", "x-atom-speed": "0.94" }, contentType: "audio/mpeg", body: long ? longMp3 : mp3 });
++  });
++  await page.route("https://cdn.fixture.invalid/**", (route) => route.fulfill({ status: 200, contentType: "audio/mpeg", headers: cors, body: mp3 }));
++  await page.goto("http://localhost:5173" + path); await page.waitForTimeout(5000);
++  return { page, log, errors, close: () => ctx.close(), count: (a) => log.filter((x) => x.a === a).length };
++}
++const state = (p) => p.evaluate(() => [...document.querySelectorAll("[data-atom-hero] [data-atom-sphere],[data-atom-staff-hero] [data-atom-sphere],[data-atom-air] [data-atom-sphere]")].map((e) => e.dataset.prism)[0]);
++const until = async (fn, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
++
++for (const [name, path, sel, mobile] of [["главная ПК", "/", "[data-atom-hero]", false], ["главная телефон", "/", "[data-atom-hero]", true], ["/atom", "/atom", "[data-atom-hero]", false], ["Staff", "/staff/atom", "[data-atom-staff-hero]", false]]) {
++  const t = await open(path, { mobile });
++  try {
++    const btn = t.page.locator(sel).first(); await btn.waitFor({ timeout: 8000 });
++    ok(name + ": одна сфера, маленького шара нет", (await t.page.locator(sel).count()) === 1 && !(await t.page.locator("[data-atom-orb]").count()));
++    const tap = Date.now(); await (mobile ? btn.tap() : btn.click());
++    const heard = await until(async () => (await state(t.page)) === "listen", 4000);
++    ok(name + ": одно нажатие включает прослушивание", heard, Date.now() - tap + " мс");
++    const played = await until(async () => (await t.page.evaluate(() => window.__ev.some((e) => e[0] === "playing"))), 15000);
++    const g = (a) => t.log.find((x) => x.a === a) || {};
++    ok(name + ": VAD → STT → ответ → MP3 → playing", played, JSON.stringify({ "wav→stt": g("atom_stt").at - tap, stt: g("atom_stt").done - g("atom_stt").at, answer: g("atom_ask").done - g("atom_ask").at, tts: g("speak").done - g("speak").at, звук_байт: g("atom_stt").size }));
++    ok(name + ": вход передан, поверхность верная", g("speak").session && g("speak").surface === (path.startsWith("/staff") ? "staff" : "home"), g("speak").surface);
++    await until(async () => (await state(t.page)) === "talk", 1500);
++    await t.page.screenshot({ path: `/tmp/shots/voice-${name.replace(/[ /]/g, "_")}.png` });
++    ok(name + ": следующая реплика без нажатия", await until(() => t.count("atom_stt") >= 2, 15000));
++    ok(name + ": без голоса браузера, звук разобран", (await t.page.evaluate(() => window.__browserVoice === 0 && window.__decoded > 0)));
++    await btn.click({ force: true }).catch(() => {}); await t.page.waitForTimeout(1500); const before = t.log.length; await t.page.waitForTimeout(10000);
++    ok(name + ": повторное нажатие останавливает", !t.log.slice(before).some((x) => ["atom_stt", "atom_ask", "speak"].includes(x.a)), await state(t.page));
++    const q = t.count("speak"); ok(name + ": дублей нет", q <= t.count("atom_ask") && t.count("atom_ask") <= t.count("atom_stt"), JSON.stringify({ stt: t.count("atom_stt"), ask: t.count("atom_ask"), speak: q }));
++  } catch (e) { ok(name, false, e.message.slice(0, 200)); await t.page.screenshot({ path: `/tmp/shots/voice-fail.png` }); }
++  ok(name + ": ошибок страницы нет", !t.errors.length, t.errors.join("|")); await t.close();
++}
++{ // Локальные команды голосом: без модели и озвучки, образ меняется, слушаем дальше
++  const t = await open("/", { said: ["Стань котом", "Что я спрашивал в начале?", "стоп"] }); await t.page.locator("[data-atom-hero]").click();
++  ok("голосом «стань котом»: образ", await until(async () => (await state(t.page)) === "cat", 9000), await state(t.page));
++  ok("команды идут без модели и озвучки", await until(() => t.count("atom_stt") >= 3, 26000) && !t.count("atom_ask") && !t.count("speak")); await t.close();
++}
++{ const t = await open("/", { speak: 503 }); await t.page.locator("[data-atom-hero]").click(); await until(() => t.count("speak"), 12000); await t.page.waitForTimeout(12000);
++  ok("отказ MiniMax: ошибка видна, один запрос, браузер молчит", t.count("speak") === 1 && await t.page.evaluate(() => window.__browserVoice === 0), await t.page.locator("[data-orb-rail]").innerText()); await t.close(); }
++{ // Перебивание: фраза в микрофоне приходится на середину длинного ответа
++  const t = await open("/", { long: true }); await t.page.locator("[data-atom-hero]").click();
++  await until(() => t.page.evaluate(() => window.__ev.some((e) => e[0] === "playing")), 15000);
++  const again = await until(() => t.count("atom_stt") >= 2, 14000);
++  const ev = await t.page.evaluate(() => window.__ev.map((e) => e[0]));
++  ok("перебивание голосом: ответ остановлен, фраза распознана", again && ev[1] === "pause" && ev.indexOf("ended") < 0, ev.join()); await t.close();
++}
++for (const mobile of [false, true]) { // Голосовой экран клиента
++  const t = await open("/app/voice", { role: "CLIENT", mobile }), b = t.page.locator("[data-atom-air]").first();
++  await (mobile ? b.tap() : b.click());
++  const played = await until(() => t.page.evaluate(() => window.__ev.some((e) => e[0] === "playing")), 15000);
++  ok("/app/voice " + (mobile ? "телефон" : "ПК") + ": одно нажатие → ответ звучит → слушает дальше", played && await until(() => t.count("stt") >= 2, 15000), t.log.map((x) => x.a).filter((a) => ["stt", "quote", "send", "tts", "speak"].includes(a)).join());
++  ok("/app/voice: ошибок нет", !t.errors.length, t.errors.join()); await t.close();
++}
++{ // Быстрое переключение образов
++  const t = await open("/");
++  const r = await t.page.evaluate(async () => { const node = document.querySelector("[data-atom-hero] [data-atom-sphere]"), out = []; for (let i = 0; i < 40; i++) { const key = ["cat", "robot", "heart", "smile", "butterfly"][i % 5], s = performance.now(); window.dispatchEvent(new CustomEvent("atom:prism-cue", { detail: { key } })); while (node.dataset.prism !== key && performance.now() - s < 1000) await new Promise(requestAnimationFrame); out.push(performance.now() - s); } out.sort((a, b) => a - b); return { p50: Math.round(out[20]), p95: Math.round(out[37]), max: Math.round(out[39]) }; });
++  ok("40 быстрых переключений", r.p95 < 250, JSON.stringify(r) + " мс"); 
++  for (const k of ["cat", "smile", "robot", "butterfly"]) { await t.page.evaluate((key) => window.dispatchEvent(new CustomEvent("atom:prism-cue", { detail: { key } })), k); await t.page.waitForTimeout(1600); await t.page.locator("[data-atom-hero]").screenshot({ path: `/tmp/shots/form-${k}.png` }); }
++  await t.close(); }
++{ const t = await open("/", { role: "" }); ok("гость: платных вызовов нет", !t.count("speak") && !t.count("atom_stt") && (await t.page.locator("[data-atom-hero]").count()) === 1); await t.close(); }
++await browser.close(); console.log("провалов:", failed); process.exit(failed ? 1 : 0);
+diff --git a/tests/living/sphere.test.ts b/tests/living/sphere.test.ts
+index 648bd7e..6d26589 100644
+--- a/tests/living/sphere.test.ts
++++ b/tests/living/sphere.test.ts
+@@ -1,20 +1,21 @@
+ import { expect, test } from "bun:test";
+ import { readFileSync } from "node:fs";
+-import { SEQUENCE, buildFigures } from "../../src/atom/sphere/shapes";
++import { FORMS, prismCommand, statusForm } from "../../src/atom/sphere/atom-prism.mjs";
+ 
+-test("шесть фигур образца по порядку, все точки внутри стекла", async () => {
+-  expect([...SEQUENCE]).toEqual(["brain", "face", "robot", "galaxy", "star", "heart"]);
+-  const real = globalThis.fetch;
+-  for (const body of [readFileSync("public/atom-ai/living/shapes.bin"), null]) {
+-    globalThis.fetch = (async () => new Response(body, { status: body ? 200 : 404 })) as unknown as typeof fetch;
+-    const all = await buildFigures(3000);
+-    for (const k of SEQUENCE) {
+-      const { pos, col } = all[k];
+-      expect(pos.every(Number.isFinite) && col.every(Number.isFinite)).toBe(true);
+-      for (let i = 0; i < 3000; i++) expect(Math.hypot(pos[i * 4], pos[i * 4 + 1])).toBeLessThan(0.98);
+-    }
+-  }
+-  globalThis.fetch = real;
++test("команды образов локальны, задания на генерацию не перехватываются", () => {
++  for (const [q, key] of [["Атом, улыбнись!", "smile"], ["стань котом", "cat"], ["Покажи лицо", "face"], ["покажи сердце", "heart"], ["подмигни", "wink"], ["стань роботом", "robot"], ["вернись в сферу", "idle"]])
++    expect(prismCommand(q)).toBe(key as never);
++  for (const q of ["нарисуй кота", "сделай фото кота", "создай видео с сердцем", "покажи кота в космосе", "сделай сайт", "покажи прибыль"])
++    expect(prismCommand(q)).toBeNull();
++  expect(Object.keys(FORMS).length).toBeGreaterThanOrEqual(47);
++});
++
++test("состояния разговора и заданий дают свои образы", () => {
++  expect(statusForm("listening")).toBe("listen");
++  expect(statusForm("speaking")).toBe("talk");
++  expect(statusForm("idle", "quote")).toBe("confirm");
++  expect(statusForm("idle", "wait", "", "video")).toBe("video");
++  expect(statusForm("error")).toBe("error");
+ });
+ 
+ test("маленького плавающего шара нет ни на сайте, ни в Staff", () => {

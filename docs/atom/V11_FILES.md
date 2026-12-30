@@ -1,6 +1,6 @@
 # Поставка V11 относительно db7f9469
 
-13 коммитов V11 затрагивают 132 путей. Перечень объединяет созданные и обновлённые файлы. Унаследованные 113 исходных изображений перечислены отдельно в [манифесте](../../public/atom-ai/assets-manifest.json).
+14 коммитов V11 затрагивают 136 путей. Перечень объединяет созданные и обновлённые файлы. Унаследованные 113 исходных изображений перечислены отдельно в [манифесте](../../public/atom-ai/assets-manifest.json).
 
 - [AGENTS.md](../../AGENTS.md)
 - [docs/atom/API_INTEGRATIONS.md](../../docs/atom/API_INTEGRATIONS.md)
@@ -78,6 +78,10 @@
 - [integrations/atoq-v11/README.md](../../integrations/atoq-v11/README.md)
 - [integrations/atoq-v11/atoq-server-guards.patch](../../integrations/atoq-v11/atoq-server-guards.patch)
 - [integrations/atoq-v11/tests/atom/server_guards.py](../../integrations/atoq-v11/tests/atom/server_guards.py)
+- [integrations/atoq-v11/tests/image-flow.cjs](../../integrations/atoq-v11/tests/image-flow.cjs)
+- [integrations/atoq-v11/tests/link-fixture.cjs](../../integrations/atoq-v11/tests/link-fixture.cjs)
+- [integrations/atoq-v11/tests/link-fixture.py](../../integrations/atoq-v11/tests/link-fixture.py)
+- [integrations/atoq-v11/tests/test-link.sh](../../integrations/atoq-v11/tests/test-link.sh)
 - [package-lock.json](../../package-lock.json)
 - [package.json](../../package.json)
 - [public/atom-ai/pwa/apple-touch-icon.png](../../public/atom-ai/pwa/apple-touch-icon.png)
