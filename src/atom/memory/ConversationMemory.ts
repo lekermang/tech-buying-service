@@ -34,6 +34,7 @@ export type MemoryStorage = {
 
 export type MemoryOptions = {
   limit?: number;
+  projectId?: string;
   storage?: MemoryStorage | null;
   accountId?: string;
   persist?: boolean;
@@ -42,7 +43,7 @@ export type MemoryOptions = {
 const STORE_PREFIX = "atom.memory.v3.";
 const PACK_CAP = 40;
 const CHRONOLOGY =
-  /что я (спрашивал|говорил|сказал).*(начал|сначала|перв)|перв(ый|ом) вопрос|в начале разговора|с чего мы начали/i;
+  /что я (спрашивал|спросил|спросила|спрашивала|говорил|сказал).*(начал|сначала|перв)|(?:какой|напомни|повтори|назови).*перв(ый|ом) вопрос|^первый вопрос[?!. ]*$|в начале разговора|с чего мы начали/i;
 
 export function fingerprint(value: string) {
   let h = 2166136261;
@@ -76,6 +77,7 @@ export class ConversationMemory {
   private startedAt: number | null = null;
   private path = "";
   private accountId: string;
+  private projectId: string;
   private accountKind: AccountKind = "guest";
   private storage: MemoryStorage | null;
   private persist: boolean;
@@ -83,7 +85,8 @@ export class ConversationMemory {
 
   constructor(limitOrOpts: number | MemoryOptions = 800) {
     const opts = typeof limitOrOpts === "number" ? { limit: limitOrOpts } : limitOrOpts;
-    this.limit = opts.limit ?? 800;
+    this.limit = Number.isSafeInteger(opts.limit) ? Math.min(5000, Math.max(2, opts.limit!)) : 800;
+    this.projectId = opts.projectId?.trim() || "";
     this.storage = opts.storage === undefined ? safeStorage() : opts.storage;
     this.persist = opts.persist !== false && !!this.storage;
     const resolved = opts.accountId
@@ -110,6 +113,7 @@ export class ConversationMemory {
     this.summary = "";
     this.pinnedFirst = null;
     this.startedAt = null;
+    this.path = "";
     this.restore();
   }
 
@@ -138,7 +142,7 @@ export class ConversationMemory {
   }
 
   append(role: MemoryRole, text: string, at = Date.now()) {
-    const clean = text.trim();
+    const clean = text.trim().slice(0, 5000);
     if (!clean) return null;
     const turn: MemoryTurn = {
       id: "m" + ++this.seq,
@@ -149,7 +153,7 @@ export class ConversationMemory {
     };
     if (this.startedAt == null) this.startedAt = at;
     this.turns.push(turn);
-    if (role === "user" && !this.pinnedFirst) this.pinnedFirst = turn;
+    if (role === "user" && !this.pinnedFirst && !CHRONOLOGY.test(clean)) this.pinnedFirst = turn;
     this.compact();
     if (this.turns.length > 40) this.summary = this.buildSummary();
     this.save();
@@ -161,7 +165,7 @@ export class ConversationMemory {
   }
 
   firstUser() {
-    return this.pinnedFirst ?? this.turns.find((t) => t.role === "user") ?? null;
+    return this.pinnedFirst ?? this.turns.find((t) => t.role === "user" && !CHRONOLOGY.test(t.text)) ?? null;
   }
 
   bySeq(seq: number) {
@@ -185,7 +189,7 @@ export class ConversationMemory {
   chronologyAnswer(question: string) {
     if (!CHRONOLOGY.test(question)) return null;
     const first = this.firstUser();
-    if (!first) return "В этом разговоре ещё нет сохранённого первого вопроса.";
+    if (!first || CHRONOLOGY.test(first.text)) return "В этом разговоре ещё нет сохранённого первого вопроса.";
     return "В начале вы сказали: «" + first.text + "».";
   }
 
@@ -193,7 +197,7 @@ export class ConversationMemory {
     const recall = this.chronologyAnswer(question);
     const currentSeq = this.turns[this.turns.length - 1]?.seq ?? this.seq;
     const relevant = this.search(question, 6).filter((t) => t.seq < currentSeq);
-    const tail = this.turns.slice(-recent);
+    const tail = recent > 0 ? this.turns.slice(-Math.min(PACK_CAP, Math.ceil(recent))) : [];
     const chosen = new Map<number, MemoryTurn>();
     const first = this.firstUser();
     if (first) chosen.set(first.seq, first);
@@ -229,7 +233,7 @@ export class ConversationMemory {
     for (const turn of relevant) keep.add(turn.seq);
     const extra = ordered.filter((t) => !keep.has(t.seq));
     const budget = Math.max(0, PACK_CAP - keep.size);
-    const keptExtra = extra.slice(-budget);
+    const keptExtra = budget ? extra.slice(-budget) : [];
     const seqs = new Set([...keep, ...keptExtra.map((t) => t.seq)]);
     return ordered.filter((t) => seqs.has(t.seq)).slice(0, PACK_CAP);
   }
@@ -237,9 +241,9 @@ export class ConversationMemory {
   private compact() {
     if (this.turns.length <= this.limit) return;
     const first = this.pinnedFirst;
-    const overflow = this.turns.length - this.limit;
-    this.turns.splice(0, overflow);
-    if (first && !this.turns.some((t) => t.seq === first.seq)) this.turns.unshift(first);
+    this.turns = first
+      ? [first, ...this.turns.filter(t => t.seq !== first.seq).slice(1 - this.limit)].sort((a,b) => a.seq - b.seq)
+      : this.turns.slice(-this.limit);
   }
 
   private buildSummary() {
@@ -251,11 +255,11 @@ export class ConversationMemory {
   }
 
   private storeKey() {
-    return STORE_PREFIX + this.accountId;
+    return STORE_PREFIX + this.accountId + (this.projectId ? ".p." + encodeURIComponent(this.projectId) : "");
   }
 
   private restore() {
-    if (!this.persist || !this.storage) return;
+    if (!this.persist || !this.storage || this.accountKind === "guest") return;
     try {
       const raw = this.storage.getItem(this.storeKey());
       if (!raw) return;
@@ -290,7 +294,8 @@ export class ConversationMemory {
               text: String(data.pinnedFirst.text).slice(0, 5000),
               at: Number(data.pinnedFirst.at) || 0,
             }
-          : (this.turns.find((t) => t.role === "user") ?? null);
+          : (this.turns.find((t) => t.role === "user" && !CHRONOLOGY.test(t.text)) ?? null);
+      this.compact();
       if (this.turns.length > 40) this.summary = this.buildSummary();
     } catch {
       this.turns = [];
@@ -298,7 +303,7 @@ export class ConversationMemory {
   }
 
   private save() {
-    if (!this.persist || !this.storage) return;
+    if (!this.persist || !this.storage || this.accountKind === "guest") return;
     try {
       this.storage.setItem(
         this.storeKey(),

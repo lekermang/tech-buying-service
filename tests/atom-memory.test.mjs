@@ -161,3 +161,28 @@ test("голосовой ask больше не режет историю slice(-
   atom.stop();
   release();
 });
+
+test("нет общего хранилища гостевых диалогов на устройстве", () => {
+  const storage = memStore();
+  new ConversationMemory({storage}).append("user", "Личные планы");
+  assert.equal(new ConversationMemory({storage}).firstUser(), null);
+});
+test("уточнение о начале не становится первым фактом, проекты изолированы", () => {
+  const options = { storage: memStore(), accountId: "client:a", projectId: "1", limit: 32 };
+  const m = new ConversationMemory(options);
+  m.append("user", "Что я спрашивал в начале?");
+  assert.match(m.chronologyAnswer("Что я спрашивал в начале?"), /ещё нет/);
+  m.append("user", "Подбор телефона");
+  for (let n=1; n<=500; n++) m.append(n%2 ? "user":"assistant","Фраза "+n);
+  const a = new ConversationMemory(options);
+  assert.equal(a.all().length,32);
+  assert.equal(a.firstUser()?.seq, 2);
+  assert.match(a.chronologyAnswer("Что я спросил в начале?"), /Подбор телефона/);
+  assert.equal(a.all().at(-1).text, "Фраза 500");
+  const b = new ConversationMemory({...options, projectId:"2"});
+  assert.equal(b.firstUser(), null);
+  b.append("user","План");
+  a.clear();
+  assert.equal(new ConversationMemory(options).firstUser(),null);
+  assert.equal(new ConversationMemory({...options,projectId:"2"}).firstUser()?.text,"План");
+});
