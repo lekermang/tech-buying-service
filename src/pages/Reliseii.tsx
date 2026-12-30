@@ -109,7 +109,7 @@ export default function Reliseii() {
               </AtomButton>
             </div>
             <div className="atom-actions" aria-label="Примеры реакций">
-              {["Улыбнись","Стань котом","Покажи робота","Покажи сердце"].map(command =>
+              {["Улыбнись","Стань котом","Покажи робота","Покажи сердце","Стань хаски","Покажи феникса","Стань спорткаром","Покажи салют"].map(command =>
                 <button key={command} type="button" onClick={()=>showForm(command)}>{command}</button>)}
             </div>
             <div aria-live="polite" className="atom-commercial__muted">{reaction}</div>

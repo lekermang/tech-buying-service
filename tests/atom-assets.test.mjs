@@ -33,8 +33,8 @@ function walk(dir, acc = []) {
 
 test("манифест ассетов совпадает с файлами на диске", () => {
   assert.equal(manifest.created, manifest.files.length);
-  assert.equal(manifest.created, 113);
-  assert.equal(manifest.target, 113);
+  assert.equal(manifest.created, 114);
+  assert.equal(manifest.target, 114);
   assert.equal(manifest.missing.length, 0);
   const disk = walk(fileURLToPath(root));
   assert.equal(disk.length, manifest.files.length);

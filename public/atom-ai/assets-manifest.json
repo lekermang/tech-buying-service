@@ -1,8 +1,8 @@
 {
-  "target": 113,
-  "created": 113,
+  "target": 114,
+  "created": 114,
   "missing": [],
-  "totalBytes": 2707797,
+  "totalBytes": 2882843,
   "formats": [
     "avif",
     "webp"
@@ -1024,6 +1024,15 @@
       "format": "avif",
       "origin": "original ATOM artwork from the built-in image generator; no MiniMax, Polza, or other ATOM provider account was billed; no third-party brand marks and no fake product UI screenshots",
       "bytes": 3766
+    },
+    {
+      "path": "/atom-ai/sphere/nebula.webp",
+      "role": "sphere-atlas",
+      "width": 1254,
+      "height": 1254,
+      "format": "webp",
+      "origin": "Original ATOM illustration from the built-in image generator, four subjects for the sphere",
+      "bytes": 175046
     }
   ]
 }

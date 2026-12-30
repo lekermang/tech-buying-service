@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { FORMS, angleTo, prismCommand, statusForm } from '../src/atom/sphere/atom-prism.mjs';
 let tests=0;
 function check(a,b){assert.equal(a,b);tests++}
-check(Object.keys(FORMS).length,48);
+check(Object.keys(FORMS).length,70);
 for (const [phrase,key] of [
  ['Атом, улыбнись!', 'smile'],['подмигни мне','wink'],['А теперь стань котом','cat'],
  ['покажи лицо','face'],['стань роботом','robot'],['изобрази котёнка','cat'],
@@ -12,7 +12,7 @@ for (const [phrase,key] of [
  ['укажи влево','left'],['покажи вниз','down'],['атом, пожалуйста, удивись','wow'],
  ['Покажи Сатурн','planet'],['Атом, засни','sleep'],['Стань ракетой','rocket'],
  ['Сделай фото кота для Авито',null],['покажи фото кота',null],['Создай сайт для салона',null],
- ['сгенерируй видео про лису',null],['стань золотой галактикой',null],
+ ['сгенерируй видео про лису',null],['стань золотой галактикой','goldGalaxy'],
  ['оплати заказ',null],['подтверждаю',null],['стоп',null],['Сделай портрет',null],
  ['покажи модели',null],['как дела',null],['',null],['покажи фотоаппарат в каталоге',null],
  ['Покажи кота в космосе',null],['ответь здесь',null]

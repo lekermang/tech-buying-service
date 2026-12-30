@@ -1,13 +1,22 @@
 /**
- * Атом • Световые образы. Один Canvas 2D, никаких сетевых запросов и захвата микрофона.
+ * Атом • Световые образы. Один Canvas 2D, без внешних сервисов и захвата микрофона. Иллюстрации по команде.
  * Координаты в системе сферы радиусом 100. Рёбра и частицы проходят одну проекцию.
  */
+import { NEBULA, nebulaForm, nebulaNouns } from "./nebula.mjs";
+
 const PI=Math.PI, TAU=2*PI, {sin,cos,sqrt,exp,abs,pow,min,max}=Math;
 const clamp=(x,a=0,b=1)=>max(a,min(b,x)), mix=(a,b,k)=>a+(b-a)*k;
 function smooth(x) { x=clamp(x);return x*x*(3-2*x) }
 function random(seed=734) {return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}}
-const hues=['#57eaff','#779eff','#c590ff','#ff8fcc','#fff2ff','#60ffd8','#ffca78','#ff847e','#8af6ff','#f2e7ff'];
-const C=0,B=1,V=2,P=3,W=4,G=5,Y=6,R=7,I=8,L=9;
+const hues=['#57eaff','#779eff','#c590ff','#ff8fcc','#fff2ff','#60ffd8','#ffca78','#ff847e','#8af6ff','#f2e7ff','#ff9330','#2f6dff','#a34dff'];
+const C=0,B=1,V=2,P=3,W=4,G=5,Y=6,R=7,I=8,L=9,O=10,D=11,U=12;
+// Холст шире стекла: ореол целиком помещается в него и нигде не обрезается.
+export const SPREAD=1.52;
+const K=.5/SPREAD;
+// Палитры ядра: покой, слушание, размышление, речь.
+const TONES=[[C,I,B,V,U],[D,B,C,D,I],[V,U,L,U,P],[Y,O,O,R,L]];
+const TINT=['#8fb8ff','#2f7dff','#9a4dff','#ff8a2a'];
+const toneOf=s=>s==='listening'?1:s==='thinking'||s==='processing'?2:s==='speaking'?3:0;
 function surface(n){
  const c=typeof document!=='undefined'?document.createElement('canvas'):new OffscreenCanvas(n,n);
  c.width=c.height=n;return c;
@@ -35,8 +44,8 @@ function glass(size,n){
  const gauss=(x)=>exp(-x*x);
  for(let py=0,j=0;py<size;py++)for(let px=0;px<size;px++,j+=4){
    const x=(px+.5-size*.5)/n,y=(py+.5-size*.5)/n,d=sqrt(x*x+y*y),e=1-d;
-   if(e<-.34)continue;
-   if(e>.48){const h=gauss((x+.4)*1.6)*gauss((y+.4)*2.1);data[j]=5+9*d*d+6*h;data[j+1]=12+10*d*d+14*h;data[j+2]=36+22*d*d+27*h;data[j+3]=247;continue}const a=Math.atan2(y,x);
+   if(e<0)continue;
+   if(e>.48){const h=gauss((x+.4)*1.6)*gauss((y+.4)*2.1);data[j]=5+9*d*d+6*h;data[j+1]=12+10*d*d+14*h;data[j+2]=36+22*d*d+27*h;data[j+3]=212;continue}const a=Math.atan2(y,x);
    const v=.5+.5*sin(a*2.85+.9+2*sin(2*a+.35)+e*27);
    const s=.5+.5*cos(a*5-1.6+e*16);
    const ca=.48+.31*sin(a*6.4+e*43)+.19*sin(a*13+1.6-e*37);
@@ -49,15 +58,11 @@ function glass(size,n){
    const k=wall+caustic+b+ca2;
    const r=44+114*v+31*ca,gr=110+97*(1-v)+35*s;
    const h=gauss((x+.4)*1.6)*gauss((y+.4)*2.1);
-   const glow=gauss((e+.03)*8)*(.49+.45*s);
    if(e>=0){
     data[j]=5+9*d*d+6*h+r*k+bright*186;
     data[j+1]=12+10*d*d+14*h+gr*k+bright*211;
     data[j+2]=36+22*d*d+27*h+300*k+bright*264;
-    data[j+3]=247;
-   } else {
-    data[j]=33+v*60+wall*92+bright*220;data[j+1]=74+(1-v)*42+wall*121+bright*223;
-    data[j+2]=250;data[j+3]=min(255,glow*110+wall*140+bright*255);
+    data[j+3]=min(255,212+k*90+bright*60);
    }
  }
  g.putImageData(pixels,0,0);
@@ -80,6 +85,45 @@ function glass(size,n){
  light(f,59,76,34,4,'#c2faff',.52,-.7);
  light(f,-82,48,20,3,'#dcd5ff',.53,1.05);
  return {back,front};
+}
+const wheelStops=[[165,242,223],[53,222,214],[50,190,255],[76,122,255],[150,96,255],[222,86,240],[255,72,170],[255,122,120],[255,186,92],[228,240,120]];
+// Радужное колесо секторами: одинаково на всех браузерах, без conic-gradient.
+function wheel(g,c,r){
+ const N=140;
+ for(let i=0;i<N;i++){
+  const u=i/N*wheelStops.length,a=wheelStops[u|0],b=wheelStops[((u|0)+1)%wheelStops.length],k=u%1;
+  g.fillStyle='rgb('+a.map((v,j)=>Math.round(mix(v,b[j],k))).join(',')+')';
+  g.beginPath();g.moveTo(c,c);g.arc(c,c,r,i/N*TAU-PI/2,(i+1.6)/N*TAU-PI/2);g.closePath();g.fill();
+ }
+}
+/** Свечение наружу. Цвет в каждой точке тот же, что у обода рядом. */
+function halo(color){
+ const n=320,s=surface(n),g=s.getContext('2d'),c=n/2,q=g.createRadialGradient(c,c,0,c,c,c);
+ if(color){g.fillStyle=color;g.fillRect(0,0,n,n)}else wheel(g,c,n);
+ for(const [r,a] of [[0,0],[.8,0],[.93,.5],[1,1],[1.07,.86],[1.16,.6],[1.26,.36],[1.36,.17],[1.45,.05],[SPREAD,0]])q.addColorStop(r/SPREAD,'rgba(0,0,0,'+a+')');
+ g.globalCompositeOperation='destination-in';g.fillStyle=q;g.fillRect(0,0,n,n);return s;
+}
+/** Тонкий непрерывный обод: цветное сияние, яркая линия и светлая сердцевина. */
+function rimRing(size,n){
+ const s=surface(size),f=s.getContext('2d'),c=size/2;
+ for(const [w,a] of [[max(5,n*.085),.42],[max(3.2,n*.042),.78],[max(1.8,n*.02),1]]){
+  const t=surface(size),g=t.getContext('2d');wheel(g,c,c);
+  g.globalCompositeOperation='destination-in';g.lineWidth=w;g.beginPath();g.arc(c,c,n*.99,0,TAU);g.stroke();
+  f.globalAlpha=a;f.drawImage(t,0,0);
+ }
+ f.globalAlpha=.62;f.strokeStyle='#ffffff';f.lineWidth=max(.7,n*.0065);f.beginPath();f.arc(c,c,n*.99,0,TAU);f.stroke();
+ return s;
+}
+/** Точка объёмного ядра: вращение, наклон и упругая волна, которую раскачивает громкость. */
+function core(s,t,level){
+ const w=s.a0+t*s.spin,q=sqrt(1-s.uy*s.uy),ux=q*cos(w),uz=q*sin(w);
+ const e=(.05+.17*level)*sin(s.uy*4.2+ux*2.3+t*2.2)+(.028+.13*level)*sin(ux*5.1-t*3.4+uz*2);
+ const r=min(94,91*s.rr*(1+e*(.45+s.rr))),tx=.36+.17*sin(t*.43),tz=.24*sin(t*.31);
+ let x=ux*r,y=s.uy*r*.95,z=uz*r;
+ const cx=cos(tx),sx=sin(tx),v=y*cx-z*sx;z=y*sx+z*cx;y=v;
+ const cz=cos(tz),sz=sin(tz),u=x*cz-y*sz;y=x*sz+y*cz;x=u;
+ const p=1+z*.0024;
+ return [x*p,y*p,z,sin(s.uy*3.1+ux*1.7-t*1.9)];
 }
 function sprite(i){
  const s=surface(32),c=s.getContext('2d'),h=typeof i==='string'?i:hues[i],p=c.createRadialGradient(16,16,0,16,16,16);
@@ -109,7 +153,7 @@ function cubic(k,v,side,t,band){
 function ribbons(g,k,t,a,level,lite){
  if(a<=.001)return;
  g.lineCap='round';g.lineJoin='round';
- const n=lite?7:15;
+ const n=lite?2:15,glowing=lite?[[14,.05],[5,.13],[1.35,.24],[.48,.54]]:[[27,.014],[21,.016],[16,.024],[12,.035],[9,.04],[6,.06],[3.3,.11],[1.35,.22],[.48,.54]];
  for(let b=4;b>=0;b--){
   const color=['#1dc4ff','#9e5aff','#36b5ff','#b44dff','#3967ec'][b];
   const gain=a*[1,.96,.96,.63,.24][b];
@@ -119,10 +163,10 @@ function ribbons(g,k,t,a,level,lite){
   for(let j=0;j<=n*2;j++){
     const side=(j-n)/n, thin=exp(-abs(side)*1.8);
     const points=[];
-    for(let i=0;i<=72;i++){const p=cubic(k[b],i/72,side,t,b);points.push(p[0],p[1])}
+    const steps=lite?40:72;for(let i=0;i<=steps;i++){const p=cubic(k[b],i/steps,side,t,b);points.push(p[0],p[1])}
     path(g,points);
     if(j===n){
-      for(const [w,alpha] of [[27,.014],[21,.016],[16,.024],[12,.035],[9,.04],[6,.06],[3.3,.11],[1.35,.22],[.48,.54]]){
+      for(const [w,alpha] of glowing){
         g.lineWidth=w*(1+level*.24);g.globalAlpha=gain*alpha;g.stroke();
       }
     } else {
@@ -145,6 +189,8 @@ function ribbons(g,k,t,a,level,lite){
 }
 
 export const FORMS = {
+ ...NEBULA,
+ dog:"Собака",car:"Машина",run:"Бег",sport:"Баскетбол",read:"Чтение",movie:"Кино",gaming:"Игра",bed:"Сон на кровати",tree:"Ёлка",drone:"Дрон",cloud:"Облака",rain:"Дождь",snow:"Снег",storm:"Гроза",
  idle:'Сфера',listen:'Слушаю',think:'Думаю',talk:'Говорю',robot:'Робот',face:'Лицо',smile:'Улыбка',wink:'Подмигивание',wow:'Удивление',joy:'Смех',sad:'Грусть',love:'Влюблённость',sleep:'Сон',
  cat:'Кот',fox:'Лиса',owl:'Сова',bunny:'Кролик',panda:'Панда',butterfly:'Бабочка',whale:'Кит',
  heart:'Сердце',star:'Звезда',planet:'Сатурн',galaxy:'Галактика',infinity:'Бесконечность',flower:'Цветок',dna:'ДНК',sun:'Солнце',
@@ -186,7 +232,78 @@ function form(key,n){
  const cheeks=(x,y)=>{for(let d of [-1,1])oval(d*x,y,6,2.1,P,.76,'',.32,0,7)};
  const whiskers=()=>{for(const d of [-1,1])for(let i=-1;i<2;i++)arc([d*27,19+i*4,[d*49,17+i*7,d*70,19+i*12]],i?B:I,.72)};
  const nose=(y=15)=>{arc([-5,y,[-5,y-3,5,y-3,5,y],[0,y+6],[-5,y]],P,1.1,'',.72,12);mirror([0,y+5,[-1,y+13,-9,y+15,-13,y+8]],L,1.5,'m',0,10)};
- if(portraits.includes(key)){
+ if(key==='firebird'){
+  mirror([0,-10,[-24,-18,-46,-26,-55,-54],[-65,-25,-57,-1,-18,8],[-16,22,-9,30,0,35]],Y,1.55,'wing',.18);
+  for(let i=0;i<4;i++)mirror([-4,-2,[-28,-7,-45+i*3,-18,-54+i*4,-38+i*6]],i%2?P:R,1.27,'wing');
+  arc([-7,3,[-17,-24,-10,-42,10,-32],[17,-27],[8,-27],[1,-10,20,7,-4,33],[-26,59,3,60,14,43]],Y,1.76,'float',.08);
+  disk(6,-30,1.6,W,'float');
+ }else if(key==='dog'){
+ mirror([0,-40,[-20,-44,-34,-33,-43,-15],[-52,21,-40,43,0,46]],C,1.8,'',.1);
+ mirror([-26,-33,[-48,-43,-65,-29,-65,-5],[-63,23,-54,32,-42,18],[-37,-2,-37,-20,-26,-33]],Y,1.65,'ear',.18);
+ eyes(20,-4,5);cheeks(31,11);
+ oval(0,20,22,14,V,1.14,'',.12);
+ arc([-9,10,[-7,5,7,5,9,10],[4,21,-4,21,-9,10]],I,1.6,'',.6);
+ mirror([0,17,[0,27,-10,28,-14,22]],L,1.42);
+ arc([-7,26,[-9,48,9,48,7,26]],P,2,'tongue',.52);line([0,26,0,34],R,.7,'tongue');
+}else if(key==='car'){
+ arc([-58,22,[-68,20,-68,-6,-57,-11],[-40,-15],[-29,-34,-24,-35,-5,-35],[19,-35,31,-12],[54,-7,65,2,63,18],[46,22]],I,2,'',.1);
+ line([-30,-12,-21,-28,1,-28,2,-12,-30,-12],B,1.55,'',.18);
+ line([8,-28,15,-26,24,-12,8,-12,8,-28],C,1.2,'',.19);
+ line([-22,23,20,23],V,2.4);arc([-20,15,[2,16,19,4,43,2]],P,1.1);line([50,0,60,3],Y,3,'beat');
+ for(const d of [-1,1]){const x=d*35; oval(x,23,13,13,C,2,'',.15);disk(x,23,2,W);for(let i=0;i<5;i++)line([x,23,x+10*cos(i*TAU/5),23+10*sin(i*TAU/5)],V,1,d<0?'whL':'whR')}
+ for(let i=0;i<3;i++)line([-43+i*33,44,-26+i*33,44],B,1,'road');
+}else if(key==='run'||key==='sport'){
+ oval(11,-48,11,12,I,1.9,'',.23);arc([16,-44,[17,-41,19,-44]],Y,.9);
+ line([8,-33,-4,6],V,3.8);line([-11,5,3,7],P,2.2);
+ for(let d of [-1,1]){
+  const c=d<0?B:I, f=d<0?'L':'R';
+  line([6,-27,6,-6,26,-6],c,2.6,'arm'+f);
+  line([-4,6,-4,31,-4,56,7,56],c,3,'leg'+f);
+ }
+ line([-42,62,52,62],B,.85); if(key==='sport'){oval(44,-5,13,13,Y,1.8,'basket',.2);line([31,-5,57,-5],Y,1,'basket');arc([44,-18,[35,-14,35,3,44,8]],Y,.9,'basket');arc([44,-18,[53,-14,53,3,44,8]],Y,.9,'basket')}
+}else if(key==='read'||key==='movie'||key==='gaming'){
+ const read=key==='read', game=key==='gaming';
+ oval(0,-29,21,23,C,1.55,'',.1);arc([-21,-32,[-8,-29,4,-47,8,-43],[11,-36,18,-34,21,-34]],V,1.75);
+ for(let d of [-1,1])disk(8*d,-28,2,I,'pupil');
+ arc([-5,-19,[0,-14,6,-20]],P,1.4);
+ mirror([-7,-7,[-23,-5,-34,-2,-34,25]],B,1.4);
+ if(read){mirror([0,10,[-21,-1,-43,4],[-43,39],[-20,35,0,48]],I,2,'',.15);
+ line([0,11,0,48],Y,1.7);for(let i=0;i<4;i++)mirror([-35,12+i*6,[-20,10+i*6,-7,17+i*6]],V,.8,'page');
+ }else{
+ box(-48,5,96,44,6,C,1.9,'',.16);line([-48,44,48,44],B,.85);line([0,49,0,56,-19,56,19,56],I,1.8);
+ if(game){mirror([0,16,[-22,10,-23,18,-24,31],[-24,41,-17,40,-9,30],[0,30]],V,1.75);line([-17,23,-6,23,-11,23,-11,18,-11,28],I,1.8);disk(9,24,2,P,'beat');disk(16,21,2,Y,'beat');mirror([-20,-30,[-30,-33,-26,-17,-21,-18]],P,2)}
+ else line([-7,14,13,24,-7,35,-7,14],Y,1.9,'beat',.17);
+ }
+}else if(key==='bed'){
+ box(-63,10,126,22,6,C,2,'',.14);line([-63,-20,-63,42],V,2.1);line([62,2,62,42],V,2.1);
+ oval(-37,-6,15,14,I,1.5,'',.15);arc([-45,-6,[-41,0,-36,-6]],P,1.6);arc([-21,8,[-19,-19,3,-23,37,-9],[56,-5,59,9]],B,2,'blanket',.15);
+ for(let i=0;i<3;i++){let x=-34+17*i,y=-38-i*9;line([x,y,x+10,y,x,y+10,x+10,y+10],I,1.4,'float')}
+}else if(['cloud','rain','snow','storm'].includes(key)){
+ oval(24,-28,16,16,Y,1.3,'',.23);
+ arc([-36,9,[-65,9,-62,-27,-34,-25],[-25,-56,13,-44,17,-22],[49,-31,65,5,35,9],[-36,9]],I,2,'float',.21);
+ if(key==='storm')line([4,12,-13,36,0,36,-6,56,15,26,4,26,10,12],Y,2,'beat',.25);
+ else if(key!=='cloud')for(let j=0;j<7;j++){
+ let x=j*12-36,y=20+j%2*11;
+ if(key==='snow'){
+  for(let k=0;k<3;k++){
+   const dx=4*cos(k*PI/3),dy=4*sin(k*PI/3);
+   line([x-dx,y-dy,x+dx,y+dy],L,1.22,'flakes'+j)
+  }
+ }
+ else line([x,y,x-5,y+11],C,1.85,'drops'+j);
+ }
+}else if(key==='tree'){
+ line([0,-46,-26,-15,-15,-15,-42,14,-24,14,-52,42,52,42,24,14,42,14,15,-15,26,-15,0,-46],G,1.95,'',.12);
+ line([0,44,0,55],Y,4);for(let i=0;i<9;i++)disk(-26+i%3*21+i%2*8,32-Math.floor(i/3)*17,2.4,[P,Y,L][i%3],'beat');
+ const points=[];
+ for(let i=0;i<=10;i++){const a=i*PI/5,r=i%2?5:12;points.push(r*sin(a),-56-r*cos(a))}
+ line(points,Y,1.5,'beat',.39)
+}else if(key==='drone'){
+ box(-17,-3,34,15,6,C,1.8,'',.25);oval(0,16,8,8,I,1.3);disk(0,16,3,P,'beat');
+ mirror([-14,1,[-45,-9],[-45,-19]],V,2.4);
+ for(let d of [-1,1]){oval(d*45,-20,22,4,I,1.2,d<0?'propL':'propR');disk(d*45,-20,3,Y)}
+ mirror([-16,9,[-25,27],[-33,27]],B,1.3)
+}else if(portraits.includes(key)){
   // Curved front shield, side panels, antenna and articulated features.
   box(-54,-33,108,77,29,B,1.25,'',.115,-1);
   box(-48,-27,96,63,24,C,.58,'',.042,3);
@@ -373,11 +490,11 @@ function form(key,n){
 }
 
 function motion(key,t,level,angle){
- const face=portraits.includes(key)||['face','cat','owl','fox','panda','bunny','whale'].includes(key);
+ const face=portraits.includes(key)||['face','cat','dog','owl','fox','panda','bunny','whale'].includes(key);
  const blinking=face&& !['smile','joy','sleep','love'].includes(key);
  const eye=blinking?1-.94*exp(-((((t+.28)%3.92-3.53)/.071)**2)):1;
  const close=.12;
- const ey=key==='face'?-14:key==='bunny'?12:key==='whale'?-2:1;
+ const ey=key==='dog'?-4:key==='face'?-14:key==='bunny'?12:key==='whale'?-2:1;
  const yaw=(face?.095:.15)*sin(.98*t),pitch=.05*cos(.87*t);
  const tilt=key==='rocket'?-0.01+.51:face?.049*sin(.79*t):.04*sin(.76*t);
  const cy=cos(yaw),sy=sin(yaw),sp=sin(pitch),cp=cos(pitch),ct=cos(tilt),st=sin(tilt);
@@ -387,8 +504,39 @@ function motion(key,t,level,angle){
  const ang={up:-PI/2,right:0,left:PI,down:PI/2,point:angle}[key]??0;
  const sr=sin(spin),cr=cos(spin),ca=cos(ang),sa=sin(ang);
  const image=key==='picture';
+ // Free flight between ground impacts. Keep both seams and the ball on the same path.
+ const u=(t*1.35)%1,bounce=4*u*(1-u);
  return function transform(x,y,z,b){
   switch(b){
+case 'ear':x+=sin(7*t)*(y+29)*.11;break;
+case 'tongue':y=26+(y-26)*(.76+.22*sin(t*9)+.13*level);break;
+case 'whL':case 'whR':{let dx=x-(b==='whL'?-35:35),dy=y-23,a=t*6;x=x-dx+dx*cos(a)-dy*sin(a);y=23+dy*cos(a)+dx*sin(a);break}
+case 'road':x-=sin(t*8)*11;break;
+case 'armL':case 'armR':case 'legL':case 'legR':{
+ if(key==='sport'){
+   if(b==='armR'){const u=clamp((y+27)/21),v=clamp((x-6)/20);x+=4*u+9*v;y-=u*9+v*5*(1-bounce);break}
+   if(b==='armL'){x=6-(x-6)*.68+(y+27)*-.53;y+=5;break}
+   const side=b==='legL'?-1:1;
+   x+=side*(y-6)*.42+max(0,1-abs(y-31)/25)*9;
+   y+=6*clamp((y-6)/50);break
+ }
+ const arm=b[0]==='a', phase=6.9*t+(b.endsWith('R')?PI:0), ox=arm?6:-4,oy=arm?-27:6;
+ let a=(arm?-1:1)*.86*sin(phase),dx=x-ox,dy=y-oy;
+ if(!arm&&dy>25){
+   let bend=.65+.65*cos(phase),h=dy-25;
+   dy=25+h*cos(bend)+dx*sin(bend);dx=dx*cos(bend)-h*sin(bend)
+ }
+ x=ox+dx*cos(a)+dy*sin(a);y=oy+dy*cos(a)-dx*sin(a);break}
+case 'basket':x-=5;y+=54-49*bounce;break;
+case 'pupil':x+=sin(2.4*t)*2.5;break;
+case 'page':y+=1.8*sin(t*2.6+x*.1);break;
+case 'blanket':y+=2.2*sin(2*t);break;
+case 'drops0':case 'drops1':case 'drops2':case 'drops3':case 'drops4':case 'drops5':case 'drops6':
+case 'flakes0':case 'flakes1':case 'flakes2':case 'flakes3':case 'flakes4':case 'flakes5':case 'flakes6':{
+ const j=+b.slice(-1),rain=b[0]==='d',d=(t*(rain?1.5:.65)+j*.371)%1;
+ y+=d*23-(j%2)*11;x+=rain?-d*8:sin(t*3+j)*3;break
+}
+case 'propL':case 'propR':{const o=b==='propL'?-45:45;x=o+(x-o)*(.7+.3*sin(t*18));break}
    case 'eL':case 'eR':y=ey+(y-ey)*(b==='eR'&&key==='wink'?close:eye);x+=sin(1.43*t)*1.06;y-=level*1.2;break;
    case 'm': y+=(key==='face'?level*1.8:0);break;
    case 'mouth':y+=max(0,y-16)*level*1.35;break;
@@ -405,6 +553,7 @@ function motion(key,t,level,angle){
    default: if(b&&b.slice(0,3)==='bar'){const i=+b.slice(3);y*=.12+level*(1.08+.28*cos(i*.8))}
   }
   if(image)return [x,y,z];
+  if(key==='run'&&y<61)y+=3+3*cos(t*13.8);
   const u=x*cy+z*sy, zz=z*cy-x*sy, v=y*cp-zz*sp, depth=y*sp+zz*cp;
   const scale=345/(345-depth)*((key==='face'||key==='bunny'||key==='whale'||key==='butterfly')?.99:1.04);
   return [(u*ct-v*st)*scale,(u*st+v*ct)*scale+move,depth];
@@ -433,6 +582,8 @@ export class Prism {
   if(!this.g)throw new Error('Canvas 2D недоступен');
   this.lite=lite;this.n=Math.round((lite?1360:3200)*clamp(density,.5,1.5));
   this.sprites=hues.map((_,i)=>sprite(i));
+  this.halos=[halo(),halo(TINT[1]),halo(TINT[2]),halo(TINT[3])];
+  this.tone=[1,0,0,0];this.live=true;this.fx={glow:1,motion:1,react:1};
   this.key='idle';this.t=0;this.level=0;this.angle=PI*.5;this.blend=1;this.originIdle=1;this.idle=1;
   this.art={key:'idle',dots:[],lines:[]};
   this.coords=new Float32Array(this.n*4);this.prev=new Float32Array(this.n*4);
@@ -443,23 +594,32 @@ export class Prism {
    const k=rand()*TAU,r=93*sqrt(rand()),curl=rand()<.72;
    this.star.push({x:r*cos(k),y:r*sin(k),z:(rand()-.5)*95,v:rand(),phase:rand()*TAU,
     spd:(.038+rand()*.068)*(i%3?-1:1),rad:.79+rand()**3*1.18,b:i%5,side:(rand()+rand()-1)*(curl?1.66:3.3),curl,wx:(rand()*2-1),wy:(rand()*2-1),lag:rand()*.27});
+   const deep=rand()<.6,rr=deep?.1+.5*rand()**.72:.6+.37*rand();
+   Object.assign(this.star[i],{rr,uy:(rand()*2-1)*(deep?.82:.97),a0:(i%3)*TAU/3+rr*2.7+(rand()+rand()-1)*(rand()<.66?.62:3),spin:.42+.62*(1-rr),pick:rand(),tint:rand()});
   }
  }
  resize(px){
-  px=clamp(Math.round(px)||360,96,this.lite?680:1250);
+  px=clamp(Math.round(px)||360,96,this.lite?760:1500);
   if(this.size===px)return;
-  this.size=this.canvas.width=this.canvas.height=px;this.r=px*.407;this.shell=glass(min(px,760),min(px,760)*.407);
+  this.size=this.canvas.width=this.canvas.height=px;this.r=px*K;const q=min(px,900);this.shell=glass(q,q*K);this.rim=rimRing(q,q*K);
  }
  set(key,{instant=false,duration,angle}={}){
   if(Number.isFinite(angle))this.angle=angle;
   if(!Object.hasOwn(FORMS,key)||key==='picture'&&!this.photo)return false;
-  if(key===this.key&&key!=='picture'){if(instant)this.blend=1;return true}
+  // Во время разговора работает само ядро. Явные «эквалайзер» и «орбиты» остаются фигурами.
+  const tone=toneOf(this.technical),live=key==='idle'||key==='listen'&&tone===1||key==='think'&&tone===2;
+  if(live&&this.live){this.key=key;this.art={key,dots:[],lines:[]};if(instant){this.blend=1;this.echo=null}return true}
+  if(key===this.key&&live===this.live&&key!=='picture'){if(instant){this.blend=1;this.echo=null}return true}
+  this.outgoing=!instant&&this.blend>.42?this.art.scene:null;
   if(!instant&&this.art.lines.length&&this.blend>.42){
    this.echo={lines:this.art.lines,key:this.key,strength:smooth((this.blend-.42)/.55),angle:this.angle};
   }else if(instant||this.blend>.4)this.echo=null;
   else if(this.echo)this.echo.strength*=1-smooth(this.blend/.4);
   this.key=key;this.originIdle=this.idle;this.prev.set(this.coords);this.oldColor.set(this.palette);
-  this.art=key==='picture'?this.photo:form(key,this.n);
+  this.live=live;
+  this.art.release?.();
+  this.art=key==='picture' ? this.photo : live ? {key,dots:[],lines:[]} :
+   nebulaForm(key,this.n,form,ready=>{if(this.art===ready)this.invalidate?.()}) ?? form(key,this.n);
   this.blend=(instant||!this.hasFrame)?1:0;
   this.timing=clamp(duration??(key==='idle'?1.16:.97),.12,3);
   return true;
@@ -485,32 +645,61 @@ export class Prism {
   return this.set('picture',opts)
  }
  clearImage(){if(this.key==='picture')this.set('idle');this.photo=undefined}
- frame(dt=0,input=0){
+ /** flow — темп движения. Превращения и отклик на звук идут в реальном времени. */
+ frame(dt=0,input=0,flow=1){
   if(!this.size)this.resize(this.canvas.width);
-  dt=Number.isFinite(dt)?clamp(dt,0,.1):0;this.t+=dt;
-  const t=this.t,level=this.level=mix(this.level,clamp(Number(input)||0),1-exp(-dt*13));
+  dt=Number.isFinite(dt)?clamp(dt,0,.1):0;this.t+=dt*clamp(flow,0,5);
+  const near=dt?1-exp(-dt*6):1,tone=toneOf(this.technical),W=this.tone;
+  for(let i=0;i<4;i++)W[i]+=((i===tone?1:0)-W[i])*near;
+  const t=this.t,level=this.level=mix(this.level,clamp((Number(input)||0)*this.fx.react),1-exp(-dt*(input>this.level?22:11)));
   this.blend=min(1,this.blend+dt/this.timing);
-  const phase=this.blend,alpha=smooth(phase),idle=this.idle=mix(this.originIdle,this.key==='idle'?1:0,alpha);
+  const phase=this.blend,alpha=smooth(phase),idle=this.idle=mix(this.originIdle,this.live?1:0,alpha);
+  const pal=s=>TONES[s.pick<W[1]?1:s.pick<W[1]+W[2]?2:s.pick<W[1]+W[2]+W[3]?3:0];
   const {g,r,size}=this;
   g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,size,size);
   g.save();g.translate(size/2,size/2);
-  const breath=1+.007*sin(t*1.61)+.012*level;
+  const breath=1+.009*sin(t*1.61)+.022*level,spinRim=t*.34;
   g.scale(breath,breath);
+  // Ореол: радуга обода и цвет состояния, сила следует громкости.
+  const power=this.fx.glow*(.86+.1*sin(t*1.3)+.75*level),full=size;
+  const spill=(img,a,angle)=>{for(let v=a;v>.004;v-=1){g.save();g.rotate(angle);g.globalAlpha=min(1,v);g.drawImage(img,-full/2,-full/2,full,full);g.restore()}};
+  spill(this.halos[0],power*(1-.5*(1-W[0])),spinRim);
+  g.globalCompositeOperation='lighter';
+  for(let i=1;i<4;i++)spill(this.halos[i],power*W[i]*.8,0);
+  // Нижний блик ложится под шаром и медленно перекатывается.
+  const drift=sin(t*.7)*26;g.save();g.scale(r/100,r/100);
+  light(g,drift,111,62,15,W[3]>.5?'#ffb066':'#9fd4ff',.62*min(1.3,power));light(g,drift*.6,119,88,24,W[3]>.5?'#ff8a3a':W[2]>.5?'#9a5cff':'#7a7dff',.4*min(1.4,power));
+  g.restore();g.globalCompositeOperation='source-over';
   g.drawImage(this.shell.back,-size/2,-size/2,size,size);g.scale(r/100,r/100);g.globalCompositeOperation='lighter';
   const technical=this.technical||this.key;
   const aura=({done:'#f5c96b',success:'#f5c96b',error:'#ff5664',confirm:'#ffbb4b',love:'#56d8c4',heart:'#56d8c4',listen:level>.17?'#367eff':'#80dfff',listening:level>.17?'#367eff':'#80dfff',talk:'#ff8a42',speaking:'#ff8a42',think:'#9564f4',thinking:'#9564f4',processing:'#9564f4',idle:'#b9d7ff'})[technical]||'#546eff';
   light(g,-15,-40,122,105,aura,.082+.085*level);
   for(let i=0;i<4;i++){const a=i*PI/2+t*.25+.62;light(g,98*cos(a),98*sin(a),26,5,i%2?'#7ea8ff':aura,.43+.15*level,a+PI/2)}
   g.save();g.beginPath();g.arc(0,0,99.77,0,TAU);g.clip();
-  const k=fields(t,level),tr=motion(this.key,t,level,this.angle);
-  if(idle>.015)ribbons(g,k,t,idle**1.67,level,this.lite);
+  const tr=motion(this.key,t,level,this.angle);
+  if(idle>.015){
+   ribbons(g,fields(t,level),t,idle**1.67*(.34+.2*W[0]),level,true);
+   const hot=1+.55*level,ox=9*sin(t*.9),oy=7*cos(t*.7);
+   for(let i=0;i<4;i++)if(W[i]>.02){light(g,ox,oy,74*hot,68*hot,TINT[i],idle*W[i]*(.42+.4*level));light(g,-ox,-oy,34*hot,32*hot,hues[TONES[i][0]],idle*W[i]*(.6+.4*level))}
+   light(g,-ox*1.8,oy*1.5,48,44,'#8a4dff',idle*W[0]*.4);
+  }
+  // Упругая плёнка у стекла: в покое едва дышит, от голоса идёт волнами.
+  const skin=idle*.5+.5*(1-W[0]);
+  if(skin>.02)for(let b=0;b<3;b++){
+   const pts=[],m=[5,7,4][b],amp=(1.1+b*.5)+level*(11+b*3);
+   for(let i=0;i<96;i++){const a=i/96*TAU,q=88-b*5+amp*(.62*sin(m*a+t*(2.3+b*.7))+.38*sin((m+3)*a-t*(3.1-b*.6)));pts.push(q*cos(a),q*sin(a))}
+   path(g,pts,true);g.strokeStyle=W[0]>.6?['#57eaff','#7a8cff','#c77bff'][b]:hues[TONES[W[1]>.4?1:W[2]>.4?2:3][b]];
+   for(const [w,o] of this.lite?[[4,.16],[.9,.66]]:[[7,.07],[2.4,.2],[.8,.62]]){g.lineWidth=w*(1+level*.7);g.globalAlpha=clamp(skin*o*(.55+level*.9));g.stroke()}
+  }
   if(idle<.985){
    const h=1-idle;
    light(g,0,0,101,101,aura,.14*h+.2*level);
    light(g,0,12,86,80,aura,h*(.12+level*.24));
-   for(let j=0;j<this.n;j+=6){
-    const s=this.star[j],x=s.x+3*cos(s.phase+t*.44),y=s.y+3*sin(s.phase+t*.5);
-    const d=s.rad*2.5;g.globalAlpha=h*(.25+.22*sin(t*1.7+s.phase));g.drawImage(this.sprites[j%3+1],x-d/2,y-d/2,d,d);
+   const step=W[0]>.6?5:3;
+   for(let j=0;j<this.n;j+=step){
+    const s=this.star[j];if(s.rr<.5)continue;
+    const [x,y,z,w]=core(s,t,level),d=s.rad*(3+.012*z+2*level);
+    g.globalAlpha=clamp(h*(.34+.0024*z+.24*w)*(1+level));g.drawImage(this.sprites[pal(s)[s.tint*5|0]],x-d/2,y-d/2,d,d);
    }
   }
   if(this.echo){
@@ -518,23 +707,24 @@ export class Prism {
    else this.echo=null;
   }
   if(this.art.lines.length&&phase>.42)drawLines(g,this.art,tr,smooth((phase-.42)/.55),level);
+  if(this.outgoing){
+   if(phase<.42)this.outgoing(g,t,level,1-smooth(phase/.42),this.lite);
+   else this.outgoing=null;
+  }
+  const scene=this.art.scene?.(g,t,level,smooth((phase-.15)/.85),this.lite);
   const flying=phase<1,fade=sin(PI*phase);
   for(let i=0;i<this.n;i++){
    const s=this.star[i],j=i*4;
-   let x,y,z,c,a;
-   if(this.key==='idle'){
-    if(s.curl){
-     const u=(s.v+t*s.spd%1+1)%1;
-     const q=cubic(k[s.b],u,s.side,t,s.b);
-     x=q[0]+s.wx*(.97+3*abs(s.side));y=q[1]+s.wy*(.95+3*abs(s.side));z=q[2];
-     a=(.28+.58*sin(u*PI))*min(1,sin(u*PI)*11);
-     c=[C,V,I,V,B][s.b];if(i%6===0)c=L;
-    }else{
-     const u=t*s.spd*.67;x=s.x*cos(u)-s.y*sin(u);y=s.x*sin(u)+s.y*cos(u);z=s.z;a=.52;c=i%4;
-    }
+   let x,y,z,c,a,glint=0;
+   if(this.live){
+    const q=core(s,t,level);x=q[0];y=q[1];z=q[2];glint=max(0,q[3]);
+    a=clamp((.5+z*.0052)*(.62+.75*glint*glint)+.3*level,.06,1);
+    c=i%19===0?4:pal(s)[clamp(s.tint*.7+.3*(q[3]*.5+.5),0,.999)*5|0];
+   }else if(scene){
+    const q=scene(i);x=q[0];y=q[1];z=q[2];c=q[3];a=q[4];
    }else{
     const p=this.art.dots[i],q=tr(p.x,p.y,p.z,p.b);
-    x=q[0];y=q[1];z=q[2];c=p.c;a=p.alpha;
+    x=q[0];y=q[1];z=q[2];c=W[3]>.05&&this.key==='talk'&&s.pick<W[3]*.72?TONES[3][s.tint*5|0]:p.c;a=p.alpha;
    }
    if(flying){
     const f=smooth((phase-s.lag)/.73),u=sin(f*PI);
@@ -545,16 +735,20 @@ export class Prism {
     a=mix(this.prev[j+3],a,f);if(f<s.v)c=this.oldColor[i];
    }
    this.coords[j]=x;this.coords[j+1]=y;this.coords[j+2]=z;this.coords[j+3]=a;this.palette[i]=c;
-   let sizeDot=s.rad*(2.14+.006*z+.46*fade+.22*level);
+   let sizeDot=s.rad*(this.live?2.75+.016*z+1.5*glint+1.7*level:2.3+.006*z+.46*fade+.5*level);
    if(this.key==='picture')sizeDot*=1+.85*alpha;
-   const shining=.67+.31*sin(s.phase+t*(1.5+s.v*2));
+   if(scene&&this.key==='fireworks')sizeDot*=1.24;
+   const shining=.7+.3*sin(s.phase+t*(2+s.v*3.4));
    g.globalAlpha=clamp(a*shining*(this.lite?1.12:.9));
    g.drawImage(this.sprites[c],x-sizeDot/2,y-sizeDot/2,sizeDot,sizeDot);
-   if(i%71===0&&shining>.93)flare(g,x,y,4.2,hues[c],(shining-.93)*13*a);
+   if(i%47===0&&shining>.9)flare(g,x,y,this.live?6.5+3*level:4.2,hues[c],(shining-.9)*10*a);
   }
   g.restore();g.restore();
   g.globalAlpha=1;g.save();g.globalAlpha=.7+.3*idle;g.translate(size/2,size/2);g.scale(breath,breath);g.drawImage(this.shell.front,-size/2,-size/2,size,size);
+  g.globalAlpha=1;g.save();g.rotate(spinRim);g.drawImage(this.rim,-size/2,-size/2,size,size);
+  if(level>.12){g.globalCompositeOperation='lighter';g.globalAlpha=clamp(this.fx.glow*level*.9);g.drawImage(this.rim,-size/2,-size/2,size,size)}g.restore();
   g.scale(r/100,r/100);g.globalCompositeOperation='lighter';
+  light(g,drift*.8,92,40,5,'#ffffff',.5*min(1.2,power));
   for(let i=0;i<3;i++){const a=2.09*i-.93+t*.21+.095*sin(t+i);flare(g,98.8*cos(a),98.8*sin(a),i?9:14,i===2?'#b9a7ff':'#8de6ff',.88,a+PI/2)}
   g.restore();this.hasFrame=true;
  }
@@ -563,11 +757,23 @@ export class Prism {
 
 // Deliberately narrow grammar. Task descriptions must stay on the normal task route.
 const direct=[
+ ['cosmicCat',/^(?:стань котиком|превратись в котика)$/],
+ ['husky',/^(?:стань собачкой|превратись в собачку)$/],
+ ['supercar',/^(?:стань машинкой|превратись в машинку)$/],
+ ['run',/^(?:побежали|беги|пробегись|покажи как ты бежишь)$/],
+ ['sport',/^(?:поиграй в баскетбол|займись спортом)$/],
+ ['gaming',/^покажи как ты играешь(?: в игры)? на (?:пк|компьютере)$/],
+ ['read',/^покажи как ты читаешь(?: книгу)?$/],
+ ['movie',/^покажи как ты смотришь (?:кино|фильм)$/],
+ ['bed',/^покажи как ты (?:спишь|ложишься спать)$/],
+ ['fireworks',/^запусти (?:фейерверк|салют)$/],
  ['idle',/^(?:вернись|верни (?:сферу|шар)|вернись (?:в (?:шар|сферу)|к (?:сфере|шару))|стань собой|исходный вид|обычный вид)$/],
  ['smile',/^(?:улыбнись|улыбайся|улыбнись мне)$/],
  ['joy',/^(?:рассмейся|посмейся|смейся|хохочи|обрадуйся)$/],
- ['wow',/^(?:удивись|удивляйся)$/],['sad',/^(?:погрусти|загрусти|грусти)$/],
- ['sleep',/^(?:усни|спи|засыпай|засни|отдохни)$/],['wink',/^(?:подмигни(?: мне)?|моргни)$/],
+ ['wow',/^(?:удивись|удивляйся)$/],
+ ['sad',/^(?:погрусти|загрусти|грусти)$/],
+ ['sleep',/^(?:усни|спи|засыпай|засни|отдохни)$/],
+ ['wink',/^(?:подмигни(?: мне)?|моргни)$/],
  ['love',/^(?:влюбись|покажи любовь)$/],
  ['heart',/^(?:спасибо|благодарю)(?: тебя)?(?: атом)?$/],
  ['up',/^(?:укажи|покажи) (?:стрелкой )?вверх$/],
@@ -576,24 +782,57 @@ const direct=[
  ['down',/^(?:укажи|покажи) (?:стрелкой )?вниз$/],
 ];
 const nouns=[
+ ...nebulaNouns,
+ ['dog',/^(?:пес|пса|песик(?:а|ом)?|псом|собак(?:а|у|ой|и)|собачк(?:а|у|ой)|щен(?:ок|ка|ком))$/],
+ ['car',/^(?:машин(?:к)?(?:у|а|ой)|авто|автомобил(?:ь|ем))$/],
+ ['run',/^(?:бег|бегун(?:ом|а)?|бегущего человека|как человек бежит|человек бежит)$/],
+ ['sport',/^(?:спорт|баскетбол|спортсмен(?:ом|а)?|как человек занимается спортом)$/],
+ ['read',/^(?:чтение|(?:как )?человек читает(?: книгу)?|читающего человека)$/],
+ ['bed',/^(?:как человек (?:спит|ложится спать)|спящего человека)$/],
+ ['movie',/^(?:кино|(?:как )?человек смотрит (?:фильм|кино))$/],
+ ['gaming',/^(?:геймер(?:а|ом)?|(?:как )?человек играет(?: в игры)? на (?:пк|компьютере))$/],
+ ['tree',/^ел(?:к|очк)(?:а|ой|у)$/],
+ ['drone',/^дрон(?:ом|ы|а)?$/],
+ ['cloud',/^облак(?:а|о|ом)$/],
+ ['rain',/^дожд(?:ь|ем)$/],
+ ['snow',/^снег(?:ом)?$/],
+ ['storm',/^гроз(?:а|ой|у)$/],
  ['idle',/^(?:шар|шаром|сфера|сферой|сферу|атомом|стеклянный шар|стеклянную сферу)$/],
- ['robot',/^(?:робот(?:а|ом)?|роботик(?:а|ом)?)$/],['face',/^(?:лицо|лицом|человеком|человеческое лицо)$/],
+ ['robot',/^(?:робот(?:а|ом)?|роботик(?:а|ом)?)$/],
+ ['face',/^(?:лицо|лицом|человеком|человеческое лицо)$/],
  ['cat',/^(?:кот(?:а|ом)?|котик(?:а|ом)?|кошк(?:у|ой|а)|котен(?:ок|ка|ком))$/],
- ['fox',/^лис(?:а|ой|у|ичка|ичкой|ичку)$/],['owl',/^(?:сов(?:а|у|ой)|совушк(?:а|у|ой))$/],
+ ['fox',/^лис(?:а|ой|у|ичка|ичкой|ичку)$/],
+ ['owl',/^(?:сов(?:а|у|ой)|совушк(?:а|у|ой))$/],
  ['bunny',/^(?:заяц|зай(?:ца|цем|чик|чиком|чика)|кролик(?:а|ом)?)$/],
- ['panda',/^панд(?:а|ой|у)$/],['whale',/^кит(?:ом|а)?$/],['butterfly',/^бабочк(?:а|ой|у)$/],
- ['heart',/^(?:серд(?:це|цем|ечко|ечком))$/],['star',/^звезд(?:а|ой|у|очку)$/],['sun',/^солнц(?:е|ем)$/],
- ['planet',/^(?:сатурн(?:ом)?|планет(?:а|ой|у))$/],['galaxy',/^галактик(?:а|у|ой)$/],
- ['infinity',/^(?:знак )?бесконечност(?:ь|и|ью)$/],['flower',/^цвет(?:ок|ком)$/],
- ['dna',/^днк$/],['think',/^(?:атом с орбитами|орбиты)$/],
- ['photo',/^(?:фотоаппарат(?:ом)?|камер(?:у|ой|а))$/],['video',/^видеокамер(?:у|ой|а)$/],
- ['music',/^(?:нот(?:у|а|ой|ы)|музыкальную ноту)$/],['search',/^луп(?:у|ой|а)$/],
- ['idea',/^лампочк(?:у|ой|а)$/],['rocket',/^ракет(?:а|у|ой)$/],
- ['smile',/^улыбк(?:а|у)$/],['sad',/^грусть$/],['wow',/^удивление$/],['love',/^влюбленность$/],
- ['listen',/^(?:звуковую волну|эквалайзер)$/],['code',/^значок кода$/],['site',/^значок сайта$/],
- ['text',/^значок текста$/],['point',/^стрелк(?:у|ой|а)$/]
+ ['panda',/^панд(?:а|ой|у)$/],
+ ['whale',/^кит(?:ом|а)?$/],
+ ['butterfly',/^бабочк(?:а|ой|у)$/],
+ ['heart',/^(?:серд(?:це|цем|ечко|ечком))$/],
+ ['star',/^звезд(?:а|ой|у|очку)$/],
+ ['sun',/^солнц(?:е|ем)$/],
+ ['planet',/^(?:сатурн(?:ом)?|планет(?:а|ой|у))$/],
+ ['galaxy',/^галактик(?:а|у|ой)$/],
+ ['infinity',/^(?:знак )?бесконечност(?:ь|и|ью)$/],
+ ['flower',/^цвет(?:ок|ком)$/],
+ ['dna',/^днк$/],
+ ['think',/^(?:атом с орбитами|орбиты)$/],
+ ['photo',/^(?:фотоаппарат(?:ом)?|камер(?:у|ой|а))$/],
+ ['video',/^видеокамер(?:у|ой|а)$/],
+ ['music',/^(?:нот(?:у|а|ой|ы)|музыкальную ноту)$/],
+ ['search',/^луп(?:у|ой|а)$/],
+ ['idea',/^лампочк(?:у|ой|а)$/],
+ ['rocket',/^ракет(?:а|у|ой)$/],
+ ['smile',/^улыбк(?:а|у)$/],
+ ['sad',/^грусть$/],
+ ['wow',/^удивление$/],
+ ['love',/^влюбленность$/],
+ ['listen',/^(?:звуковую волну|эквалайзер)$/],
+ ['code',/^значок кода$/],
+ ['site',/^значок сайта$/],
+ ['text',/^значок текста$/],
+ ['point',/^стрелк(?:у|ой|а)$/]
 ];
-function clean(text){return String(text??'').toLowerCase().replace(/ё/g,'е').replace(/[,!.?…«»]/g,' ').replace(/\s+/g,' ').trim().replace(/^атом /,'').replace(/^(?:а )?теперь /,'').replace(/^пожалуйста /,'').replace(/ пожалуйста$/,'')}
+function clean(text){return String(text??'').toLowerCase().replace(/ё/g,'е').replace(/[,!.?…«»]/g,' ').replace(/\s+/g,' ').trim().replace(/^(?:атом|atom) /,'').replace(/^(?:а )?теперь /,'').replace(/^пожалуйста /,'').replace(/ пожалуйста$/,'')}
 export function prismCommand(text,loose=false){
  const q=clean(text);if(!q||q.length>76)return null;
  for(const [key,re] of direct)if(re.test(q))return key;
@@ -619,17 +858,22 @@ export function mountPrism(canvas,settings={}){
  const mq=window.matchMedia('(prefers-reduced-motion: reduce)');
  const lite=settings.lite??(window.matchMedia('(max-width: 720px)').matches||navigator.hardwareConcurrency<=4);
  const player=new Prism(canvas,{lite,density:settings.density});
- let raf=0,dead=false,visible=true,last=0,frozen=false,rate=1,level=0,slow=0;
+ let raf=0,dead=false,visible=true,last=0,frozen=false,rate=1,level=0,slow=0,cost=0,pace=0,half=false,weak=0;
  const calm=()=>frozen||mq.matches;
  function enabled(){return !dead&&visible&&!document.hidden}
  function cancel(){cancelAnimationFrame(raf);raf=0;last=0}
  function draw(now){
    raf=0;if(!enabled()||calm())return;
-   const gap=last?now-last:16.67,limit=lite?1000/30-1:1000/60-1;
+   const gap=last?now-last:16.67,limit=half?1000/30-1:1000/60-1;
    if(!last||gap>=limit){
      last=now;let amp=settings.getLevel?.()??level;
      const dt=min(.08,gap/1000);
-     player.frame(dt*rate,amp);
+     const began=performance.now();
+     player.frame(dt,amp,rate*player.fx.motion);
+     // Телефон рисует 60 кадров, пока успевает; иначе 30 ровных вместо рывков.
+     cost+=(performance.now()-began-cost)*.08;
+     pace+=(gap-pace)*.05;
+     if(!half&&(cost>9||pace>25)){half=true;pace=33;weak++}else if(half&&weak<2&&cost<3.5&&pace<35)half=false;
      if(gap>58&&gap<180)slow++;else slow=max(0,slow-.2);
      if(slow>14&&player.n>1200&&player.blend>=1&&player.key!=='picture'){
        slow=0;player.lite=true;player.n=Math.floor(player.n*.73);
@@ -645,9 +889,10 @@ export function mountPrism(canvas,settings={}){
  function resize(){
    const w=canvas.getBoundingClientRect().width||canvas.clientWidth;
    if(!w||dead)return;
-   const size=Math.round(Math.max(144,w*min(2.4,window.devicePixelRatio||1)));
+   const size=Math.round(Math.max(144,w*min(lite?2:2.4,window.devicePixelRatio||1)));
    player.resize(size);if(calm())player.blend=1;player.frame(0,level);wake();
  }
+ player.invalidate=()=>{if(calm()&&enabled())player.frame(0,0)};
  function watch(){wake()}
  let ro,io;
  if(typeof ResizeObserver!=='undefined'){ro=new ResizeObserver(resize);ro.observe(canvas)}
@@ -666,6 +911,7 @@ export function mountPrism(canvas,settings={}){
   state(value){player.technical=value==='idle'?'':value},
   level(n){level=clamp(Number(n)||0)},
   speed(n){rate=clamp(Number(n)||1,.25,2.5)},
+  tune(fx){Object.assign(player.fx,fx);if(calm()&&enabled())player.frame(0,0)},
   freeze(value){if(frozen!==!!value){frozen=!!value;wake()}},
   image(image){const ok=player.setImage(image,{instant:calm()});if(calm())player.frame(0,0);return ok},
   forget(){player.clearImage();if(calm())wake()},
@@ -673,6 +919,7 @@ export function mountPrism(canvas,settings={}){
   resize,
   destroy(){if(dead)return;dead=true;cancel();ro?.disconnect();io?.disconnect();window.removeEventListener('resize',resize);
     document.removeEventListener('visibilitychange',watch);mq.removeEventListener?.('change',watch);
-    player.photo=undefined;player.art={key:'idle',dots:[],lines:[]};player.shell=null;player.sprites=[];}
+    player.invalidate=undefined;player.outgoing=null;player.art.release?.();
+    player.photo=undefined;player.art={key:'idle',dots:[],lines:[]};player.shell=player.rim=null;player.sprites=[];player.halos=[];}
  };
 }
