@@ -9,6 +9,38 @@ export function normalize(text: string) {
     .trim();
 }
 
+export function quickAnswer(text: string) {
+  const t = normalize(text);
+  if (!t) return null;
+  if (/^(привет|здравствуй|здравствуйте|добрый день|добрый вечер|доброе утро|хай)$/.test(t))
+    return "На связи. Чем помочь?";
+  if (/^(ты тут|ты здесь|ты на связи|слышишь меня|работаешь|на связи)$/.test(t))
+    return "Да, я на связи. Чем помочь?";
+  if (/^(как дела|как ты)$/.test(t)) return "На связи, готов помочь. Что нужно?";
+  if (
+    t.length < 56 &&
+    /(сколько длится оценка|как долго оценка|оценка сколько|за сколько оцените|время оценки)/.test(t)
+  )
+    return "Оценка обычно занимает около 15 минут.";
+  if (t.length < 48 && /(оценка бесплатн|бесплатная оценка|диагностика бесплатн)/.test(t))
+    return "Оценка бесплатная, обычно около 15 минут.";
+  if (t.length < 42 && /(где вы|ваш адрес|как доехать|куда приехать|какие филиалы|адреса)/.test(t))
+    return "Мы в Калуге: Кирова 11 и Кирова 7/47. Работаем круглосуточно.";
+  if (t.length < 42 && /(какой телефон|номер телефона|как позвонить|ваш номер)/.test(t))
+    return "Звоните +7 992 999-03-33. Работаем круглосуточно.";
+  if (t.length < 42 && /(когда платите|когда деньги|когда выплата|выплата когда)/.test(t))
+    return "Выплата в день обращения, после оценки.";
+  return null;
+}
+
+export function spokenReply(answer: string, question: string) {
+  const text = answer.trim();
+  if (!text) return text;
+  if (/подробн|расскажи|почему|как устроен|по шагам|список/.test(normalize(question))) return text;
+  const parts = text.split(/(?<=[.!?…])\s+/).filter(Boolean);
+  return parts.slice(0, 2).join(" ") || text;
+}
+
 export function pathKey(input: string) {
   try {
     return (

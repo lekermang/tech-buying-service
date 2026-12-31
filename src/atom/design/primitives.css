@@ -1,0 +1,108 @@
+.atom-page {
+  min-height: 100dvh;
+  padding: var(--atom-space-6) var(--atom-space-4);
+}
+
+.atom-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--atom-space-4);
+}
+
+.atom-heading {
+  margin: 0;
+  font-family: var(--atom-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--atom-pure-light);
+  line-height: 1.05;
+}
+
+.atom-heading--xl {
+  font-size: clamp(2rem, 5vw, 3.5rem);
+}
+
+.atom-heading--lg {
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
+}
+
+.atom-text {
+  margin: 0;
+  color: var(--atom-silver-light);
+  line-height: 1.55;
+  font-size: 1rem;
+}
+
+.atom-slogan {
+  margin: 0;
+  color: var(--atom-pure-light);
+  font-size: 1.05rem;
+  letter-spacing: 0.01em;
+}
+
+.atom-card {
+  background: var(--atom-midnight);
+  border: 1px solid color-mix(in srgb, var(--atom-silver-light) 22%, transparent);
+  border-radius: var(--atom-radius);
+  padding: var(--atom-space-5);
+}
+
+.atom-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--atom-intelligence-blue);
+  border: 1px solid color-mix(in srgb, var(--atom-intelligence-blue) 45%, transparent);
+  background: color-mix(in srgb, var(--atom-intelligence-blue) 12%, transparent);
+}
+
+.atom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--atom-radius-sm);
+  border: 1px solid transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.atom-btn:focus-visible {
+  outline: 2px solid var(--atom-focus);
+  outline-offset: 2px;
+}
+
+.atom-btn--primary {
+  background: var(--atom-intelligence-blue);
+  color: var(--atom-pure-light);
+}
+
+.atom-btn--ghost {
+  background: transparent;
+  color: var(--atom-silver-light);
+  border-color: color-mix(in srgb, var(--atom-silver-light) 35%, transparent);
+}
+
+.atom-btn--voice {
+  background: var(--atom-voice-energy);
+  color: var(--atom-deep-space);
+}
+
+.atom-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atom-btn,
+  .atom-card {
+    transition: none;
+  }
+}

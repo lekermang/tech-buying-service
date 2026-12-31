@@ -1,0 +1,5 @@
+body { margin: 0; background: #050810; color: #f5f7fc; font-family: Roboto, Arial, sans-serif; }
+main { max-width: 880px; margin: 0 auto; padding: 24px; }
+input, textarea, button { width: 100%; margin: 8px 0; padding: 10px; border-radius: 10px; border: 0; }
+button { background: #367eff; color: white; }
+pre { white-space: pre-wrap; background: #101b32; padding: 12px; border-radius: 12px; }

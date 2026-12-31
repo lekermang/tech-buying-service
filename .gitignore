@@ -26,3 +26,14 @@ builds
 
 # warmup/handoff артефакты
 tmp/
+
+# Локальные журналы новой платформы ATLAS
+platform/atlas/data/runtime/
+platform/atom-telegram/data/runtime/
+platform/atom-telegram/data/backups/
+platform/atom-telegram/data/secrets.local.json
+platform/atlas/data/secrets.local.json
+platform/market-pro/data/runtime/
+platform/market-pro/data/secrets.local.json
+platform/market-pro/data/yc-sa-key.json
+platform/market-pro/data/deploy.local.json

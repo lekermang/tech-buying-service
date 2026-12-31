@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AtomHost } from "./atom/Host";
+import { AtomProvider } from "./atom/AtomProvider";
 import GrainOverlay from "@/components/fx/GrainOverlay";
 import FunReaction from "@/components/FunReaction";
 
@@ -36,6 +37,8 @@ const safeLazy = <P extends object>(factory: () => Promise<{ default: ComponentT
   );
 
 const Atom = safeLazy(() => import("./atom/Workspace"));
+const AtomLab = safeLazy(() => import("./atom/VisualLab"));
+const ReliseiiBrain = safeLazy(() => import("./atom/ReliseiiBrain"));
 const Index = safeLazy(() => import("./pages/Index"));
 const Admin = safeLazy(() => import("./pages/Admin"));
 const Cabinet = safeLazy(() => import("./pages/Cabinet"));
@@ -160,12 +163,15 @@ const App = () => {
       <Toaster />
       <Sonner />
       <FunReaction />
+      <AtomProvider>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AtomHost />
         <GrainOverlay />
         <Suspense fallback={null}>
           <Routes>
             <Route path="/atom" element={<Atom />} />
+            <Route path="/atom/lab" element={<AtomLab />} />
+            <Route path="/reliseii" element={<ReliseiiBrain />} />
             <Route path="/" element={<Index />} />
             <Route path="/TopGold" element={<Index goldOpen />} />
             <Route path="/admin" element={<Admin />} />
@@ -242,6 +248,7 @@ const App = () => {
           </Routes>
         </Suspense>
       </BrowserRouter>
+      </AtomProvider>
     </TooltipProvider>
   </QueryClientProvider>
   );

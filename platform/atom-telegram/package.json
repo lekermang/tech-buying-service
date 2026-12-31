@@ -1,0 +1,11 @@
+{
+  "name": "@atom/telegram",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Изолированный Telegram-контур АТОМ. Использует аккаунты, каталог и баланс ATLAS. Не входит в сборку Скупка24 и Poehali.",
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/listen.mjs"
+  }
+}

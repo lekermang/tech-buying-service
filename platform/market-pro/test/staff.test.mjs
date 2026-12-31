@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { emptyState } from "../src/store.mjs";
+import { createAssistant, createEmployee, createTask, staffBoard, staffCreateTask, staffFromSession, staffLogin, staffUpdateOwnTask, updateTask } from "../src/staff.mjs";
+
+test("сотрудник получает помощника и задачу", () => {
+  const state = emptyState();
+  const employee = createEmployee(state, { name: "Анна", role: "Закупки" });
+  const assistant = createAssistant(state, { employeeId: employee.employee.id, name: "Игорь", skill: "Карточки" });
+  const task = createTask(state, { title: "Сфотографировать лоты", assigneeType: "assistant", assigneeId: assistant.assistant.id, priority: "high" });
+  assert.equal(employee.ok, true);
+  assert.equal(assistant.ok, true);
+  assert.equal(task.task.employeeId, employee.employee.id);
+  const login = staffLogin(state, assistant.assistant.accessCode);
+  assert.equal(login.kind, "assistant");
+  assert.ok(login.session);
+  const session = staffFromSession(state, login.session);
+  assert.equal(session.ok, true);
+  const board = staffBoard(state, "assistant", assistant.assistant.id);
+  assert.equal(board.tasks.length, 1);
+  const done = staffUpdateOwnTask(state, session, task.task.id, "done");
+  assert.equal(done.task.status, "done");
+  const empLogin = staffLogin(state, employee.employee.accessCode);
+  const empSession = staffFromSession(state, empLogin.session);
+  const extra = staffCreateTask(state, empSession, { title: "Сверить цены", assigneeId: assistant.assistant.id });
+  assert.equal(extra.ok, true);
+  const stranger = createEmployee(state, { name: "Олег", role: "Склад" });
+  const strangerLogin = staffLogin(state, stranger.employee.accessCode);
+  const stolen = staffUpdateOwnTask(state, staffFromSession(state, strangerLogin.session), extra.task.id, "done");
+  assert.equal(stolen.ok, false);
+  const ownerDone = updateTask(state, extra.task.id, { status: "done" }, "owner");
+  assert.equal(ownerDone.task.status, "done");
+});

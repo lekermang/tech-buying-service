@@ -1,0 +1,11 @@
+{
+  "name": "@atom/atlas-core",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Изолированное ядро ATLAS: каталог Polza, бюджет и серверный шлюз инструментов. Не входит в сборку Скупка24.",
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/listen.mjs"
+  }
+}

@@ -40,17 +40,24 @@
   position: fixed;
   touch-action: none;
   z-index: 49;
-  --atom-side: 74px;
+  --atom-side: 62px;
   right: calc(env(safe-area-inset-right, 0px) + 10px);
   bottom: calc(env(safe-area-inset-bottom, 0px) + var(--atom-bottom, 80px));
   filter: drop-shadow(0 1px 3px #070d18);
 }
 .s24-orb--floating[aria-pressed="true"] {
-  --atom-side: 106px;
+  --atom-side: 96px;
 }
 .s24-orb--hero {
   --atom-side: clamp(128px, 38vw, 204px);
   margin: -8px auto 6px;
+}
+.s24-orb--brand {
+  --atom-side: clamp(220px, 42vw, 420px);
+  margin: 0 auto;
+}
+.s24-orb--studio {
+  --atom-side: clamp(132px, min(78vw, 48dvh), 416px);
 }
 .s24-orb[data-phase="listening"] canvas,
 .s24-orb[data-phase="starting"] canvas {

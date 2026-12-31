@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>ATOM Studio</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="stylesheet" href="/miniapp/app.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <div>
+          <p class="eyebrow">ATOM Studio</p>
+          <h1>Твой интеллект. Твои возможности. Твой АТОМ</h1>
+        </div>
+        <button class="ghost" id="siteBtn" type="button">Сайт</button>
+      </header>
+
+      <section class="stage">
+        <canvas id="sphere" width="280" height="280" aria-label="Живой шар АТОМ"></canvas>
+        <p id="stateLabel" class="state">ожидание</p>
+      </section>
+
+      <nav class="tasks" id="tasks"></nav>
+
+      <section class="panel">
+        <label for="prompt">Задача</label>
+        <textarea id="prompt" rows="3" placeholder="Сделай мне карточку товара для WB"></textarea>
+        <div class="row">
+          <button id="micBtn" type="button">Микрофон</button>
+          <label class="file">Файл<input id="fileInput" type="file" hidden /></label>
+          <button id="sendBtn" class="primary" type="button">Показать смету</button>
+        </div>
+        <p id="hint" class="hint">Платное действие не запускается без сметы и согласия.</p>
+      </section>
+
+      <section class="panel" id="quoteBox" hidden>
+        <h2>Смета</h2>
+        <pre id="quoteText"></pre>
+        <div class="row">
+          <button id="confirmBtn" class="primary" type="button">Подтверждаю</button>
+          <button id="declineBtn" type="button">Отказ</button>
+        </div>
+      </section>
+
+      <section class="panel" id="resultBox" hidden>
+        <h2>Результат</h2>
+        <pre id="resultText"></pre>
+        <div class="row">
+          <button id="downloadBtn" type="button">Скачать</button>
+          <button id="shareBtn" type="button">Отправить друзьям</button>
+          <button id="favBtn" type="button">В избранное</button>
+          <button id="galleryBtn" type="button">В галерею</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="tabs">
+          <button data-tab="projects" type="button">Проекты</button>
+          <button data-tab="history" type="button">История</button>
+          <button data-tab="fav" type="button">Избранное</button>
+          <button data-tab="academy" type="button">Academy</button>
+          <button data-tab="settings" type="button">Настройки</button>
+        </div>
+        <div id="tabBody" class="tab-body"></div>
+      </section>
+    </div>
+    <script src="/miniapp/sphere.js"></script>
+    <script src="/miniapp/app.js"></script>
+  </body>
+</html>

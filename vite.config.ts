@@ -120,6 +120,24 @@ export default defineConfig(({mode}) => ({
         hmr: {
             timeout: 7000,
             overlay: false // Disables the error overlay if you only want console errors
-        }
+        },
+        proxy: {
+            '/api/atom': {
+                target: 'https://skypka24.com',
+                changeOrigin: true,
+                secure: true,
+            },
+        },
+    },
+    preview: {
+        host: '127.0.0.1',
+        port: 4173,
+        proxy: {
+            '/api/atom': {
+                target: 'https://skypka24.com',
+                changeOrigin: true,
+                secure: true,
+            },
+        },
     },
 }));

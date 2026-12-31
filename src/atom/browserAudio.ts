@@ -3,6 +3,9 @@
 import { endpointSeconds, type SiteAudio, type Timing } from "./site.ts";
 import { makeAtomMeter } from "./particles.ts";
 import { boundary } from "./streaming.ts";
+import { PhraseCache } from "./voice/PhraseCache.ts";
+import { VoiceTurn } from "./voice/VoiceTurn.ts";
+import { newRequestId, payloadKey, requestGuard } from "./cost/RequestGuard.ts";
 
 export function wav16(blocks: Float32Array[], rate: number) {
   const samples = blocks.reduce((sum, b) => sum + b.length, 0);
@@ -84,7 +87,8 @@ export function speechGate(
 export function browserAudio(timing: Timing, fast = true): SiteAudio {
   let ctx: AudioContext;
   let stream: MediaStream | undefined, node: AudioWorkletNode | undefined;
-  let utterance: AbortController | undefined;
+  const turn = new VoiceTurn();
+  const phraseCache = new PhraseCache<AudioBuffer>();
   let playing: AudioBufferSourceNode | undefined;
   let disposed = false,
     micLevel = 0,
@@ -106,7 +110,7 @@ export function browserAudio(timing: Timing, fast = true): SiteAudio {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    utterance?.abort();
+    turn.bargeIn();
     stopAudio();
     if (node) {
       node.port.onmessage = null;
@@ -121,18 +125,32 @@ export function browserAudio(timing: Timing, fast = true): SiteAudio {
   };
   async function synthesize(text: string, signal: AbortSignal) {
     signal.throwIfAborted();
-    const r = await fetch("/api/atom/tts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-      redirect: "error",
-      cache: "no-store",
-      signal,
-    });
+    const cached = phraseCache.get(text);
+    if (cached) return cached;
+    const r = await requestGuard.send(
+      "/api/atom/tts",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+        redirect: "error",
+        cache: "no-store",
+      },
+      {
+        kind: "tts",
+        key: payloadKey(text),
+        requestId: newRequestId("tts"),
+        timeoutMs: 25000,
+        chars: text.length,
+        signal,
+      },
+    );
     if (!r.ok) throw new Error("tts");
     const buf = await r.arrayBuffer();
     signal.throwIfAborted();
-    return ctx.decodeAudioData(buf);
+    const decoded = await ctx.decodeAudioData(buf);
+    phraseCache.set(text, decoded);
+    return decoded;
   }
   async function play(data: AudioBuffer, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -202,34 +220,42 @@ export function browserAudio(timing: Timing, fast = true): SiteAudio {
       const submit = async (blocks: Float32Array[], tail: number) => {
         const id = "t" + ++sequence;
         timing.committed(tail, id);
-        const ctrl = (utterance = new AbortController());
+        const ctrl = turn.beginStt();
         const timer = setTimeout(() => ctrl.abort(), 20000);
         try {
-          const r = await fetch("/api/atom/stt", {
-            method: "POST",
-            redirect: "error",
-            signal: ctrl.signal,
-            cache: "no-store",
-            headers: { "Content-Type": "audio/wav" },
-            body: wav16(blocks, ctx.sampleRate),
-          });
+          const wav = wav16(blocks, ctx.sampleRate);
+          const r = await requestGuard.send(
+            "/api/atom/stt",
+            {
+              method: "POST",
+              redirect: "error",
+              cache: "no-store",
+              headers: { "Content-Type": "audio/wav" },
+              body: wav,
+            },
+            {
+              kind: "stt",
+              key: id,
+              requestId: id,
+              timeoutMs: 20000,
+              audioMs: Math.round((blocks.reduce((n, b) => n + b.length, 0) / ctx.sampleRate) * 1000),
+              signal: ctrl.signal,
+            },
+          );
           if (!r.ok) throw new Error("stt");
           const body = await r.json();
-          if (utterance === ctrl && !disposed)
+          if (turn.sttSignal === ctrl.signal && !disposed)
             result(typeof body.text === "string" ? body.text : "", true, id);
         } catch {
-          if (utterance === ctrl && !disposed) error("stt:request");
+          if (turn.sttSignal === ctrl.signal && !disposed) error("stt:request");
         } finally {
           clearTimeout(timer);
-          if (utterance === ctrl) utterance = undefined;
         }
       };
       const gate = speechGate(
         ctx.sampleRate,
         () => {
-          const stale = utterance;
-          utterance = undefined;
-          stale?.abort();
+          turn.abortStt();
           start();
         },
         submit,
@@ -269,10 +295,9 @@ export function browserAudio(timing: Timing, fast = true): SiteAudio {
     },
     async speak(text, signal) {
       lastText = text.toLowerCase();
-      const controller = new AbortController();
+      const controller = turn.beginSpeech(signal);
       const stop = () => controller.abort();
       signal.throwIfAborted();
-      signal.addEventListener("abort", stop, { once: true });
       // Bound each network call independently of playback duration.
       const prepare = async (phrase: string) => {
         const timer = setTimeout(stop, 25000);
@@ -303,10 +328,12 @@ export function browserAudio(timing: Timing, fast = true): SiteAudio {
         }
       } finally {
         stop();
-        signal.removeEventListener("abort", stop);
       }
     },
-    stopAudio,
+    stopAudio: () => {
+      turn.bargeIn();
+      stopAudio();
+    },
     dispose,
   };
 }

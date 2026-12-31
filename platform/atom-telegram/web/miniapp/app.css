@@ -1,0 +1,46 @@
+:root {
+  --bg: #050810;
+  --card: #101b32;
+  --blue: #367eff;
+  --silver: #b9d7ff;
+  --voice: #ff8a42;
+  --text: #f5f7fc;
+  --muted: #b9d7ff;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: Roboto, Arial, sans-serif; }
+.app { min-height: 100vh; padding: calc(16px + var(--safe-top)) 16px calc(20px + var(--safe-bottom)); }
+.top, .row, .tabs { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.eyebrow { margin: 0; color: var(--silver); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+h1 { margin: 4px 0 0; font-size: 20px; line-height: 1.25; }
+.stage { display: grid; place-items: center; padding: 12px 0; }
+.state { color: var(--silver); }
+.tasks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.tasks button, .tabs button, .row button, .file, .ghost {
+  border: 1px solid rgba(185, 215, 255, 0.2);
+  background: var(--card);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+body.light .tasks button, body.light .tabs button, body.light .row button, body.light .file, body.light .ghost {
+  color: #101b32;
+  border-color: rgba(16, 27, 50, 0.16);
+}
+.primary { background: var(--blue); border-color: var(--blue); }
+.panel { margin-top: 14px; background: rgba(16, 27, 50, 0.9); border-radius: 16px; padding: 12px; }
+textarea { width: 100%; margin: 8px 0; border-radius: 12px; border: 0; padding: 10px; background: #0b1428; color: var(--text); }
+.hint, .tab-body { color: var(--muted); font-size: 14px; white-space: pre-wrap; }
+pre { white-space: pre-wrap; font-family: inherit; }
+body.light {
+  --bg: #f5f7fc;
+  --card: #ffffff;
+  --text: #101b32;
+  --muted: #367eff;
+}
+@media (prefers-reduced-motion: reduce) {
+  canvas { opacity: 0.9; }
+}

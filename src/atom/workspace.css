@@ -26,11 +26,35 @@
 .atom-desk :is(header, footer) {
   flex: none;
 }
+.atom-dna {
+  width: var(--room);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0 12px;
+  font-size: 13px;
+}
+.atom-dna input {
+  margin-left: 8px;
+  background: #16171b;
+  color: inherit;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 4px 8px;
+}
 .atom-desk header {
   display: grid;
-  grid-template-columns: 44px 1fr 44px;
+  grid-template-columns: 44px 1fr 44px auto;
   align-items: center;
   padding: 16px 0;
+}
+.atom-desk header button[aria-pressed] {
+  width: auto;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 20px;
+  font-size: 14px;
 }
 .atom-desk h1 {
   text-align: center;
@@ -61,6 +85,16 @@
   width: 20px;
   height: 20px;
   stroke-width: 1.75;
+}
+.atom-desk .atom-dna button:not(.s24-orb) {
+  width: auto;
+  height: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid #333;
+  background: #16171b;
+  font-size: 13px;
 }
 .atom-desk :is(button, a):focus-visible {
   outline: 2px solid var(--gold);
@@ -96,7 +130,7 @@
   letter-spacing: 0.01em;
 }
 .atom-stage .s24-orb {
-  --atom-side: 72px;
+  --atom-side: clamp(148px, min(46vw, 28dvh), 260px);
 }
 .is-new .atom-stage {
   flex: 1;
@@ -107,7 +141,7 @@
   min-height: 0;
 }
 .is-new .atom-stage .s24-orb {
-  --atom-side: clamp(132px, min(78vw, 48dvh), 416px);
+  --atom-side: clamp(180px, min(78vw, 48dvh), 416px);
 }
 .is-new .atom-stage p {
   font-size: clamp(15px, 3.8vw, 17px);
@@ -304,7 +338,7 @@
     padding: 4px 0;
   }
   .atom-stage .s24-orb {
-    --atom-side: 48px;
+    --atom-side: clamp(96px, 22dvh, 140px);
   }
   .atom-editor {
     gap: 0;
