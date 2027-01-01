@@ -140,6 +140,7 @@ import { importPriceText, previewImport } from "./retail-import.mjs";
 import { fallbackFor, photoMatchReport, resolveTelegramPhoto } from "./photo-match.mjs";
 import { checkAllowedSources, supplierMonitorDue } from "./supplier-monitor.mjs";
 import { acceptFeed, fetchFeed, parseVKPrice } from "./retail-feed.mjs";
+import { parseTelegramPrice, receiveTelegram, telegramPost, telegramSettings } from "./danel.mjs";
 import { retailMarketingKit } from "./retail-marketing.mjs";
 import { flushMaxOutbox, maxDeliveryReport, notifyOwner, queueOwnerNotice } from "./notify.mjs";
 
@@ -153,6 +154,7 @@ export function createMarketServer({
   webhookSecret = process.env.MARKET_WEBHOOK_SECRET || "",
   requireMaxAuth = process.env.MARKET_REQUIRE_MAX_AUTH === "1" || Boolean(process.env.MARKET_PUBLIC_URL),
   feedUrl = "",
+  telegram = telegramSettings(),
   enableLiveSync = process.env.MARKET_LIVE_SYNC === "1" || Boolean(process.env.MARKET_PUBLIC_URL),
 } = {}) {
   let queue = Promise.resolve();
@@ -952,6 +954,19 @@ export function createMarketServer({
         });
         return send(res, result.ok ? 200 : result.code === "staff_auth" ? 401 : 400, result);
       }
+      if (req.method === "POST" && url.pathname === "/telegram/danel") {
+        if (!telegram.ready) return send(res,403,{ok:false});
+        if (!safeEqual(req.headers["x-telegram-bot-api-secret-token"],telegram.secret)) return send(res,401,{ok:false});
+        let post;
+        try { post=telegramPost(await readBody(req),telegram); }
+        catch { return send(res,400,{ok:false}); }
+        if (post) {
+          try { await withState(state=>receiveTelegram(state,post,telegram)); }
+          catch { return send(res,503,{ok:false}); }
+        }
+        return send(res,200,{ok:true});
+      }
+
       if (req.method === "POST" && url.pathname === "/max/webhook") {
         if (!webhookSecret) return send(res, 403, { ok: false, code: "webhook_secret", message: "Webhook MARKET PRO закрыт, пока не задан секрет. Живой бот не переключается." });
         if (!safeEqual(req.headers["x-max-bot-api-secret"] || "", webhookSecret)) return send(res, 401, { ok: false, code: "webhook_auth" });
@@ -1093,18 +1108,20 @@ export function createMarketServer({
           return send(res, result.ok ? 200 : 400, result);
         }
         if (req.method === "GET" && url.pathname === "/api/owner/retail") {
-          const result = await withState((state) => ({ ...retailOwnerDashboard(state), feedEnabled: Boolean(feedUrl), photos: photoMatchReport(state.retail?.products || {}) }));
+          const result = await withState((state) => ({ ...retailOwnerDashboard(state), feedEnabled: Boolean(feedUrl),
+            telegramMode: !telegram.ready?"off":telegram.apply?"auto":"preview", telegramForward:telegram.ready&&Boolean(telegram.forwarder), telegram:state.retail?.telegram || null,
+            photos: photoMatchReport(state.retail?.products || {}) }));
           return send(res, 200, result);
         }
         if (req.method === "POST" && url.pathname === "/api/owner/retail/import") {
           const body = await readBody(req);
           const result = await withState((state) => {
             let parsed;
-            if (body.vk) {
+            if (body.vk || body.telegram) {
               const time=Date.parse(body.latestAt);
               if (!Number.isFinite(time) || time > Date.now()+300000 || time+Number(state.retail?.settings?.staleHours || 72)*3600000<=Date.now())
-                return {ok:false,message:"Проверьте дату публикации VK. Принимаются только свежие данные."};
-              try { parsed=parseVKPrice(body.text,body.latestAt); }
+                return {ok:false,message:"Проверьте дату публикации. Принимаются только свежие данные."};
+              try { parsed=body.telegram?parseTelegramPrice(body.text,body.latestAt):parseVKPrice(body.text,body.latestAt); }
               catch(e){ return {ok:false,message:e.message}; }
             } else {
               parsed = body.items ? { items: body.items, latestAt: body.latestAt, recognized: body.items.length } : importPriceText(body.text || body.html || "", { source: "danel", updatedAt: body.latestAt });
@@ -1119,7 +1136,7 @@ export function createMarketServer({
             if (body.preview) return { ...previewImport(parsed), ok: parsed.items.length > 0,
               sample:parsed.items.slice(0,5).map(p=>({title:p.title,amount:p.supplierPrice})),
               message: parsed.items.length ? "" : "Нет строк с ценой. Каталог сохранён." };
-            const applied = applyRetailImport(state, parsed.items || [], { latestAt: parsed.latestAt || body.latestAt, source: "danel", full: !body.vk && body.full === true });
+            const applied = applyRetailImport(state, parsed.items || [], { latestAt: parsed.latestAt || body.latestAt, source: "danel", full: !body.vk && !body.telegram && body.full === true });
             return { ...applied, preview: previewImport({ ...parsed, found: parsed.found || parsed.recognized, duplicates: parsed.duplicates || 0, photos: parsed.photos || 0, askPrice: parsed.askPrice || 0, categories: parsed.categories || [] }) };
           });
           return send(res, result.ok ? 200 : 400, result);

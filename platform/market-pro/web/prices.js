@@ -103,32 +103,48 @@
     if (!rows.length) throw Error("Добавьте хотя бы одну модель с ценой.");
     return {ok:true,basis:"manual",rows,categories:[...categories.values()],latestAt:updatedAt};
   }
-  function ownList(fromVK=false) {
+  function ownList(source="plain") {
     const dialog=document.createElement("dialog");
     dialog.className="price-sheet";
     dialog.setAttribute("aria-label","Собрать свой прайс");
     dialog.innerHTML=`<div class="price-top"><h2>Свой прайс</h2><button aria-label="Закрыть" data-action="close">×</button></div>
       <div class="sheet-body">
-        <p class="price-note">Вставьте текст прайса. Список обрабатывается на устройстве. После закрытия окна он не сохраняется.</p>
-        <label class="price-check"><input id="fromVK" type="checkbox">Публикация из VK</label>
-        <label class="price-note">Загрузить TXT или выгрузку VK в JSON<input type="file" id="priceFile" accept=".txt,.json,text/plain,application/json"></label>
+        <label>Источник<select id="priceSource"><option value="plain">Обычный прайс</option><option value="telegram">Telegram · DanEL</option><option value="vk">Публикация из VK</option></select></label>
+        <p class="price-note" id="tgHelp" hidden>В DanEL скопируйте сообщение с заголовком «Категория» целиком. Вставьте ниже и укажите дату сообщения. Можно выбрать result.json одной группы из Telegram Desktop.</p>
+        <p class="price-note">Прайс обрабатывается на устройстве. Цены в магазине не изменятся.</p>
+        <label class="price-note">Файл TXT или JSON из Telegram или VK<input type="file" id="priceFile" accept=".txt,.json,text/plain,application/json"></label>
         <label id="vkChoice" hidden>Выберите публикацию<select id="vkPost"></select></label>
         <label>Дата и время исходного прайса, мск<input type="datetime-local" id="manualTime" required></label>
-        <label>Одна модель на строку<textarea id="manualList" autocapitalize="off" spellcheck="false" maxlength="400000" placeholder="Категория: Телефоны&#10;iPhone 17 Pro 256 Black — 105 000 ₽ ✅&#10;Samsung S26 256 Black — 84 000 ₽ 🚗"></textarea></label>
+        <label>Текст сообщения<textarea id="manualList" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400000" placeholder="Категория: Телефоны&#10;iPhone 17 Pro 256 Black — 105 000 ₽ ✅&#10;Samsung S26 256 Black — 84 000 ₽ 🚗"></textarea></label>
         <p class="price-note">✅ У поставщика · 🚗 Под заказ. Без отметки наличие уточняется.</p>
         <div role="alert" id="manualError"></div>
       </div>
       <div class="price-bottom"><button class="btn" data-action="send">Проверить и выбрать наценку</button></div>`;
     const previous=document.body.style.overflow;
     const field=id=>dialog.querySelector("#"+id);
-    field("fromVK").checked=fromVK===true;
+    const format=field("priceSource");
+    const hint=()=>{
+      const tg=format.value==="telegram";
+      field("tgHelp").hidden=!tg;
+      dialog.querySelector("h2").textContent=tg?"Прайс из Telegram":"Свой прайс";
+    };
+    format.value=source===true?"vk":source==="telegram"?"telegram":"plain";
+    format.onchange=hint;
+    hint();
+    field("manualList").oninput=()=>{
+      if(format.value==="plain"&&/актуальное наличие и цены/i.test(field("manualList").value)){
+        format.value="telegram";
+        hint();
+      }
+    };
     let posts=[];
     function choose(){
       const rec=posts[field("vkPost").selectedIndex];
       if(!rec)return;
       field("manualList").value=rec.text;
       field("manualTime").value=new Date(Date.parse(rec.updatedAt)+10800000).toISOString().slice(0,16);
-      field("fromVK").checked=true;
+      format.value=rec.telegram?"telegram":"vk";
+      hint();
     }
     field("vkPost").onchange=choose;
     field("priceFile").onchange=async e=>{
@@ -144,13 +160,15 @@
         if(file.size>2000000)throw Error("Файл больше 2 МБ.");
         const raw=await file.text();
         if(/\.json$/i.test(file.name)){
-          posts=MarketVK.exported(JSON.parse(raw));
-          posts.forEach((post,i)=>field("vkPost").add(new Option(date(post.updatedAt)+" · "+post.count+" поз. · №"+post.postId,String(i))));
+          const json=JSON.parse(raw);
+          posts=(json?.messages||json?.chats)?MarketDanEL.exported(json):MarketVK.exported(json);
+          posts.forEach((post,i)=>field("vkPost").add(new Option((post.category?post.category+" · ":"")+date(post.updatedAt)+" · "+post.count+" поз.",String(i))));
           field("vkChoice").hidden=false;
           choose();
         }else{
           if(raw.length>400000)throw Error("Разделите прайс на несколько файлов.");
           field("manualList").value=raw;
+          field("manualList").oninput();
         }
       }catch(err){
         field("manualError").textContent=err instanceof SyntaxError?"Проверьте формат JSON.":err.message;
@@ -166,7 +184,9 @@
     dialog.querySelector("[data-action=send]").onclick=()=>{
       try {
         let text=field("manualList").value;
-        if(field("fromVK").checked){
+        if(format.value==="telegram"){
+          text=MarketDanEL.priceText(text);
+        }else if(format.value==="vk"){
           const parsed=MarketVK.postText(text);
           text=parsed.text.split("\n").filter(line=>!/Цену уточняйте/i.test(line)).join("\n");
           if(!parsed.count||!text)throw Error("В публикации нет цен для отправки.");

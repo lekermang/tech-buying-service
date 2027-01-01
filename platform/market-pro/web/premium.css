@@ -166,6 +166,9 @@ body .price-sheet{border:none;background:var(--card);color:var(--ink);position:f
 .price-sheet #manualTime{display:block;width:100%;min-width:0;margin:6px 0 0;padding:12px;border:0;border-radius:12px;background:var(--subtle);color:var(--ink);font:inherit}
 .price-sheet #manualList{display:block;margin-top:8px;font-size:16px;min-height:180px}
 .price-sheet #manualError{color:#b43e1d;font-size:14px}
+.price-sheet #priceSource{display:block;width:100%;min-height:44px;font-size:16px;border:0;border-radius:12px;padding:8px 10px;color:var(--ink)}
+.price-sheet #tgHelp{border-radius:12px;background:var(--subtle);padding:10px;font-size:14px;color:var(--ink)}
+.price-sheet #manualList{box-sizing:border-box}
 .price-sheet #priceFile,.price-sheet #vkPost{display:block;width:100%;max-width:100%;min-height:44px;padding:9px 5px;color:var(--ink);font-size:15px}
 html[data-theme=dark] .price-sheet #manualError{color:#ffb19b}
 .price-sheet .price-bottom>.btn{width:100%}

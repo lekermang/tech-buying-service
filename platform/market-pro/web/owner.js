@@ -41,16 +41,27 @@ async function render() {
       <button class="btn ghost" id="ownerChannel">Подготовить пост для MAX</button>
       <small id="deskStatus" role="status"></small>
       <details><summary>Обновить цены и наличие</summary>
+        <h3>Telegram · DanEL</h3>
+        ${retail.telegramMode==="off"?"":`<p>${retail.telegramForward?"Личная пересылка владельца":"Сообщения группы поставщика"}</p>`}
+        <p>${retail.telegramMode==="auto"?"Обновление знакомых моделей включено":retail.telegramMode==="preview"?"Проверка без изменения цен":"Автоматический приём не подключён"}</p>
+        ${retail.telegram?`<p>${esc(retail.telegram.message)} · ${esc(MarketPrices.date(retail.telegram.checkedAt))}<br>
+          К обновлению · ${Number(retail.telegram.matched||0)} · Не сопоставлено · ${Number(retail.telegram.unknown||0)}
+          ${retail.telegram.lastApplied?"<br>Последнее применение · "+esc(MarketPrices.date(retail.telegram.lastApplied)):""}</p>
+          ${(retail.telegram.sample||[]).map(row=>`<p>${esc(row.title)} · ${row.amount?Number(row.amount).toLocaleString("ru-RU")+" ₽":"По запросу"}</p>`).join("")}`:""}
+        <button class="btn ghost" id="telegramList">Собрать прайс из Telegram без публикации</button>
         <p>Автозагрузка · ${retail.feedEnabled ? "раз в 15 минут" : "источник не подключён"}</p>
         ${retail.feedEnabled ? `<p>${esc(retail.feed?.message || "Ожидаем первую проверку")} ${esc(MarketPrices.date(retail.feed?.checkedAt))}</p>
         <button class="btn" id="fetchFeed">Загрузить прайс сейчас</button>` : ""}
-        <label><input id="vkSource" type="checkbox"> Текст из VK</label>
+        <label class="field">Источник для обновления<select id="importSource">
+          <option value="auto">Определить по тексту</option><option value="telegram">Telegram · DanEL</option>
+          <option value="vk">VK</option><option value="plain">Обычный прайс</option>
+        </select></label>
         <label class="field">Вставьте прайс поставщика<textarea id="retailPriceText" placeholder="Категория: iPhone 17&#10;17 Pro 256 Black — 105 000 ₽ ✅"></textarea></label>
         <label class="field">Дата прайса по Москве<input type="datetime-local" id="sourceDate"></label>
         <button class="btn" id="retailPreview">Проверить строки</button>
         <p id="previewResult" role="status"></p>
         <button class="btn" id="retailImport" hidden>Обновить распознанные товары</button>
-        <p>Проверка доступности VK и Telegram не меняет цены.</p>
+        <p>Для DanEL скопируйте сообщение с «Категория» целиком. Сверьте закупку и время перед обновлением. Проверка доступности источников цены не меняет.</p>
         <button class="btn ghost" id="retailMonitor">Проверить доступность</button>
       </details>
       <details><summary>Наценка на витрине и история</summary>
@@ -251,10 +262,13 @@ async function render() {
 let verifiedImport = "";
 function readPriceText() {
   const date = document.getElementById("sourceDate").value;
-  return { text: document.getElementById("retailPriceText").value, latestAt: date ? date + ":00+03:00" : "", vk:document.getElementById("vkSource").checked, full:false };
+  const text=document.getElementById("retailPriceText").value;
+  const source=document.getElementById("importSource").value;
+  return { text, latestAt:date?date+":00+03:00":"", vk:source==="vk",
+    telegram:source==="telegram" || (source==="auto" && /актуальное наличие и цены/i.test(text)),full:false };
 }
 box.addEventListener("input", e => {
-  if (["sourceDate","retailPriceText","vkSource"].includes(e.target.id)) {
+  if (["sourceDate","retailPriceText","importSource"].includes(e.target.id)) {
     verifiedImport = "";
     document.getElementById("retailImport").hidden = true;
     document.getElementById("previewResult").textContent = "";
@@ -304,6 +318,7 @@ box.onclick = async (e) => {
     alert(bound.ok ? "SUPER_OWNER закреплён." : bound.message || bound.code || "Не удалось закрепить.");
     return render();
   }
+  if(t.id==="telegramList")return MarketPrices.ownList("telegram");
   if (["ownerPrices","ownerChannel","retailPreview","retailImport","retailSaveMarkup","fetchFeed"].includes(t.id)) {
     const status = document.getElementById("deskStatus");
     t.disabled = true;
