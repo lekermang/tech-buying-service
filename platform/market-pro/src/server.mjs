@@ -130,6 +130,7 @@ import {
   listRetailCatalog,
   notifyOwnerRetailOrder,
   publicRetailProduct,
+  priceRows,
   repriceRetail,
   retailHome,
   retailOwnerDashboard,
@@ -138,6 +139,7 @@ import {
 import { importPriceText, previewImport } from "./retail-import.mjs";
 import { fallbackFor, photoMatchReport, resolveTelegramPhoto } from "./photo-match.mjs";
 import { checkAllowedSources, supplierMonitorDue } from "./supplier-monitor.mjs";
+import { acceptFeed, fetchFeed } from "./retail-feed.mjs";
 import { retailMarketingKit } from "./retail-marketing.mjs";
 import { flushMaxOutbox, maxDeliveryReport, notifyOwner, queueOwnerNotice } from "./notify.mjs";
 
@@ -150,12 +152,27 @@ export function createMarketServer({
   publicBaseUrl = process.env.MARKET_PUBLIC_URL || "",
   webhookSecret = process.env.MARKET_WEBHOOK_SECRET || "",
   requireMaxAuth = process.env.MARKET_REQUIRE_MAX_AUTH === "1" || Boolean(process.env.MARKET_PUBLIC_URL),
+  feedUrl = "",
   enableLiveSync = process.env.MARKET_LIVE_SYNC === "1" || Boolean(process.env.MARKET_PUBLIC_URL),
 } = {}) {
   let queue = Promise.resolve();
   const limitGet = createRateLimiter({ windowMs: 60000, max: 180 });
   const limitPost = createRateLimiter({ windowMs: 60000, max: 80 });
   const limitAuth = createRateLimiter({ windowMs: 60000, max: 20 });
+  // One snapshot for parallel catalogue/photo reads. Never hold the write queue during image downloads.
+  let reading;
+  const readRetail = async fn => {
+    await queue;
+    if (!reading) {
+      const current = loadState(dataDir);
+      reading = current;
+      current.then(() => {
+        const timer = setTimeout(() => { if (reading === current) reading = null; }, 1200);
+        timer.unref?.();
+      }, () => { if (reading === current) reading = null; });
+    }
+    return fn(await reading);
+  };
   const withState = (fn) => {
     const run = queue.then(async () => {
       const state = await loadState(dataDir);
@@ -179,16 +196,28 @@ export function createMarketServer({
         await flushMaxOutbox(state, botToken, publicBaseUrl);
       }
       await saveState(dataDir, state);
+      reading = null;
       return result;
     });
     queue = run.catch(() => {});
     return run;
   };
 
+  // Fetch outside the state queue so a slow price source cannot block customer requests.
+  let pendingFeed;
+  function refreshPrices() {
+    if (!feedUrl) return Promise.resolve({ ok: false, message: "Источник автоматических цен не подключён." });
+    if (!pendingFeed) pendingFeed = fetchFeed(feedUrl)
+      .then(pack => withState(state => acceptFeed(state, pack)))
+      .finally(() => { pendingFeed = null; });
+    return pendingFeed;
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://market.local");
       const ip = clientIp(req);
+      if (url.pathname.startsWith("/api/retail/")) res.setHeader("cache-control", "no-store");
       if (req.method === "OPTIONS") return send(res, 204, { ok: true });
       const isAsset = url.pathname.startsWith("/retail-photo/") || url.pathname.startsWith("/assets/");
       if (req.method === "GET" && !isAsset && limitGet(`get:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много запросов." });
@@ -210,7 +239,7 @@ export function createMarketServer({
       };
       if (req.method === "GET" && url.pathname.startsWith("/retail-photo/")) {
         const productId = decodeURIComponent(url.pathname.slice("/retail-photo/".length));
-        const packed = await withState(async (state) => {
+        const packed = await readRetail(async (state) => {
           const item = state.retail?.products?.[productId];
           if (!item) return { fallback: fallbackFor({}) };
           const photo = await resolveTelegramPhoto(item.photoSource, path.join(dataDir, "../retail-photos"));
@@ -376,21 +405,41 @@ export function createMarketServer({
         const result = await withState((state) => homeBoard(state, sessionUser(state, bearer(req))));
         return send(res, 200, result);
       }
+      if (req.method === "POST" && url.pathname === "/api/channel-click") {
+        const source = url.searchParams.get("from");
+        if (!["home","retail","product","promo"].includes(source)) return send(res,400,{ok:false});
+        await withState(state => {
+          const retail = ensureRetailState(state);
+          const stats = retail.channelStats ||= {};
+          const today = new Date(Date.now()+10800000).toISOString().slice(0,10);
+          const counts = stats[today] ||= {};
+          counts[source] = (counts[source] || 0) + 1;
+          const cutoff = new Date(Date.now()+10800000-29*86400000).toISOString().slice(0,10);
+          for (const day of Object.keys(stats)) if (day < cutoff) delete stats[day];
+        });
+        return send(res,200,{ok:true});
+      }
+      if (req.method === "GET" && url.pathname === "/api/retail/prices") {
+        const rows = await readRetail(state => priceRows(state, Object.fromEntries(url.searchParams)));
+        res.setHeader("cache-control", "no-store");
+        return send(res, 200, rows);
+      }
       if (req.method === "GET" && url.pathname === "/api/retail/home") {
-        const result = await withState((state) => retailHome(state));
+        const result = await readRetail((state) => retailHome(state));
         return send(res, 200, result);
       }
       if (req.method === "GET" && url.pathname === "/api/retail/catalog") {
-        const result = await withState((state) => listRetailCatalog(state, Object.fromEntries(url.searchParams)));
+        const result = await readRetail((state) => listRetailCatalog(state, Object.fromEntries(url.searchParams)));
         return send(res, 200, result);
       }
       if (req.method === "GET" && url.pathname === "/api/retail/item") {
-        const result = await withState((state) => {
+        const result = await readRetail((state) => {
           const retail = ensureRetailState(state);
           const item = retail.products[url.searchParams.get("id")];
           const pub = publicRetailProduct(retail, item);
           if (!pub) return { ok: false, code: "not_found", message: "Товар не найден." };
           const variants = Object.values(retail.products)
+            .filter(other => other.id !== item.id && other.category === item.category)
             .filter((other) => other.model.replace(other.color || "", "").trim() === item.model.replace(item.color || "", "").trim() || other.model.split(" ").slice(0, 3).join(" ") === item.model.split(" ").slice(0, 3).join(" "))
             .map((other) => publicRetailProduct(retail, other))
             .filter(Boolean)
@@ -919,8 +968,18 @@ export function createMarketServer({
         return send(res, 200, { ok: true, ...result });
       }
       if (url.pathname.startsWith("/api/owner/")) {
-        if (limitAuth(`owner:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много попыток входа." });
-        if (!ownerToken || !safeEqual(bearer(req), ownerToken)) return send(res, 401, { ok: false, code: "owner_auth" });
+        res.setHeader("cache-control", "private, no-store");
+        if (!ownerToken || !safeEqual(bearer(req), ownerToken)) {
+          if (limitAuth(`owner:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много попыток входа." });
+          return send(res, 401, { ok: false, code: "owner_auth" });
+        }
+        if (req.method === "GET" && url.pathname === "/api/owner/retail/prices") {
+          return send(res, 200, await readRetail(state => priceRows(state, Object.fromEntries(url.searchParams), true)));
+        }
+        if (req.method === "POST" && url.pathname === "/api/owner/retail/refresh") {
+          const result = await refreshPrices();
+          return send(res, result.ok ? 200 : 400, result);
+        }
         if (req.method === "GET" && url.pathname === "/api/owner/dashboard") {
           const result = await withState((state) => ({ ok: true, ...ownerDashboard(state), daily: dailyReport(state) }));
           return send(res, 200, result);
@@ -1005,7 +1064,7 @@ export function createMarketServer({
           return send(res, 200, { ok: true, invites: publicInvites(publicBaseUrl) });
         }
         if (req.method === "GET" && url.pathname === "/api/owner/promo-kit") {
-          return send(res, 200, promoKit(publicBaseUrl));
+          return send(res, 200, { ...promoKit(publicBaseUrl), channelQr: qrSvg("https://max.ru/id402810962699_biz") });
         }
         if (req.method === "GET" && url.pathname === "/api/owner/development") {
           const result = await withState((state) => developmentReport(state));
@@ -1034,14 +1093,23 @@ export function createMarketServer({
           return send(res, result.ok ? 200 : 400, result);
         }
         if (req.method === "GET" && url.pathname === "/api/owner/retail") {
-          const result = await withState((state) => ({ ...retailOwnerDashboard(state), photos: photoMatchReport(state.retail?.products || {}) }));
+          const result = await withState((state) => ({ ...retailOwnerDashboard(state), feedEnabled: Boolean(feedUrl), photos: photoMatchReport(state.retail?.products || {}) }));
           return send(res, 200, result);
         }
         if (req.method === "POST" && url.pathname === "/api/owner/retail/import") {
           const body = await readBody(req);
           const result = await withState((state) => {
             const parsed = body.items ? { items: body.items, latestAt: body.latestAt, recognized: body.items.length } : importPriceText(body.text || body.html || "", { source: "danel", updatedAt: body.latestAt });
-            const applied = applyRetailImport(state, parsed.items || [], { latestAt: parsed.latestAt || body.latestAt, source: "danel", full: body.full !== false });
+            if (!body.items && !Number.isFinite(Date.parse(body.latestAt || ""))) {
+              return { ok:false, message:"Для импорта укажите дату источника." };
+            }
+            if (parsed.duplicates) return { ok:false, message:"В прайсе повторяются модели. Проверьте цену и варианты каждой модели." };
+            if (!Array.isArray(parsed.items) || parsed.items.some(row => !row || !row.model || (row.askPrice ? row.raw && !/уточняйте/i.test(row.raw) : !Number.isSafeInteger(row.supplierPrice) || row.supplierPrice<=0))) {
+              return { ok: false, message: "Проверьте строки прайса. Цены не изменены." };
+            }
+            if (body.preview) return { ...previewImport(parsed), ok: parsed.items.length > 0,
+              message: parsed.items.length ? "" : "Нет строк с ценой. Каталог сохранён." };
+            const applied = applyRetailImport(state, parsed.items || [], { latestAt: parsed.latestAt || body.latestAt, source: "danel", full: body.full === true });
             return { ...applied, preview: previewImport({ ...parsed, found: parsed.found || parsed.recognized, duplicates: parsed.duplicates || 0, photos: parsed.photos || 0, askPrice: parsed.askPrice || 0, categories: parsed.categories || [] }) };
           });
           return send(res, result.ok ? 200 : 400, result);
@@ -1050,6 +1118,7 @@ export function createMarketServer({
           const body = await readBody(req);
           const result = await withState((state) => {
             const retail = ensureRetailState(state);
+            if (body.markupRub != null && (!Number.isSafeInteger(body.markupRub) || body.markupRub < 0)) return { ok: false, message: "Введите целое число рублей от нуля." };
             retail.settings = { ...retail.settings, ...body, markupRub: body.markupRub == null ? retail.settings.markupRub : Number(body.markupRub) };
             repriceRetail(state);
             return { ok: true, settings: retail.settings };
@@ -1089,6 +1158,12 @@ export function createMarketServer({
     server.liveSyncTimer = setInterval(tick, 60 * 1000);
     setTimeout(tick, 3000);
     server.on("close", () => clearInterval(server.liveSyncTimer));
+  }
+  if (feedUrl) {
+    const tickFeed = () => refreshPrices().catch(() => {});
+    const feedTimer = setInterval(tickFeed, 15 * 60 * 1000);
+    server.once("listening", tickFeed);
+    server.once("close", () => clearInterval(feedTimer));
   }
   const retailTick = () => withState((state) => (supplierMonitorDue(state) ? checkAllowedSources(state) : { ok: true })).catch(() => {});
   server.retailTimer = setInterval(retailTick, 60 * 1000);

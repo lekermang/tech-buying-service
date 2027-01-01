@@ -3,7 +3,7 @@ import { qrSvg } from "./qr.mjs";
 
 export function retailMarketingKit(state, publicBaseUrl = "") {
   const base = String(publicBaseUrl || "").replace(/\/$/, "");
-  const catalog = listRetailCatalog(state, { limit: 40 });
+  const catalog = listRetailCatalog(state, { priced:"1" }, true);
   const categories = RETAIL_CATEGORIES.map((cat) => {
     const count = catalog.categories.find((item) => item.id === cat.id)?.count || 0;
     return {
@@ -22,7 +22,7 @@ export function retailMarketingKit(state, publicBaseUrl = "") {
     url: `${base}/?startapp=item_${item.id}`,
     qr: qrSvg(`${base}/?startapp=item_${item.id}`),
   }));
-  const inStock = listRetailCatalog(state, { stock: "supplier", limit: 20 }).items;
+  const inStock = catalog.items.filter(item => item.stock === "supplier");
   return {
     ok: true,
     budgetRub: 0,

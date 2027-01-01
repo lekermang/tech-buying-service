@@ -1,4 +1,4 @@
-/** Compact QR (byte mode, version 2, ECC L) for short ASCII/UTF-8 invite URLs. */
+/** Compact QR (byte mode, versions 2–5, ECC L) for short ASCII/UTF-8 invite URLs. */
 
 const EXP = new Uint8Array(512);
 const LOG = new Uint8Array(256);
@@ -56,7 +56,7 @@ function pushBits(bits, value, len) {
   for (let i = len - 1; i >= 0; i -= 1) bits.push((value >> i) & 1);
 }
 
-const ALIGN = { 2: [6, 18] };
+const ALIGN = { 2:[6,18], 3:[6,22], 4:[6,26], 5:[6,30] };
 
 function sizeOf(version) {
   return 21 + (version - 1) * 4;
@@ -142,21 +142,22 @@ function placeFormat(mod, mask) {
   const put = (r, c, i) => {
     mod[r][c] = (bits >> i) & 1;
   };
-  for (let i = 0; i < 6; i += 1) put(i, 8, 14 - i);
-  put(7, 8, 8);
-  put(8, 8, 7);
-  put(8, 7, 6);
-  for (let i = 0; i < 6; i += 1) put(8, 5 - i, 5 - i);
-  for (let i = 0; i < 8; i += 1) put(8, size - 1 - i, 14 - i);
-  for (let i = 0; i < 7; i += 1) put(size - 7 + i, 8, 6 - i);
+  // The format string starts with the least significant bit in the top-left column.
+  for (let i=0; i<6; i++) put(i,8,i);
+  put(7,8,6);
+  put(8,8,7);
+  put(8,7,8);
+  for (let i=9; i<15; i++) put(8,14-i,i);
+  for (let i=0; i<8; i++) put(8,size-1-i,i);
+  for (let i=8; i<15; i++) put(size-15+i,8,i);
 }
 
 export function qrMatrix(text) {
   const bytes = Buffer.from(String(text), "utf8");
-  const version = bytes.length <= 32 ? 2 : 3;
+  const version = bytes.length <= 32 ? 2 : bytes.length <= 53 ? 3 : bytes.length <= 78 ? 4 : 5;
   const size = sizeOf(version);
-  const dataCodewords = version === 2 ? 34 : 55;
-  const ecCodewords = version === 2 ? 10 : 15;
+  const dataCodewords = [0,0,34,55,80,108][version];
+  const ecCodewords = [0,0,10,15,20,26][version];
   if (bytes.length > dataCodewords - 2) {
     throw new Error("qr_payload_too_long");
   }
@@ -219,7 +220,7 @@ export function qrMatrix(text) {
 export function qrSvg(text, { size = 240, dark = "#111111", light = "#ffffff" } = {}) {
   const matrix = qrMatrix(text);
   const n = matrix.length;
-  const quiet = 2;
+  const quiet = 4;
   const dim = n + quiet * 2;
   let cells = "";
   for (let r = 0; r < n; r += 1) {

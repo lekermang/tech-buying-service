@@ -54,6 +54,7 @@ async function backupNow() {
 
 const secrets = await loadSecrets();
 const server = createMarketServer({
+  feedUrl: process.env.MARKET_RETAIL_FEED_URL || "",
   dataDir,
   botToken: process.env.MAX_BOT_TOKEN || "",
   ownerToken: secrets.ownerToken,

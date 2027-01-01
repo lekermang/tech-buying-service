@@ -12,7 +12,7 @@ async function api(path, options = {}) {
 }
 
 function login() {
-  box.innerHTML = `<div class="card"><h3>Вход владельца</h3><p class="muted">Введите токен кабинета.</p><label class="field">Токен<input id="tok"/></label><button class="btn" id="in">Открыть кабинет</button></div>`;
+  box.innerHTML = `<div class="card"><h3>Вход владельца</h3><p class="muted">Введите токен кабинета.</p><label class="field">Токен<input id="tok" type="password" autocomplete="off"/></label><button class="btn" id="in">Открыть кабинет</button></div>`;
   document.getElementById("in").onclick = () => {
     localStorage.setItem(tokenKey, document.getElementById("tok").value.trim());
     render();
@@ -34,6 +34,43 @@ async function render() {
   const empPick = team.employees.map((e) => `<option value="${e.id}">${e.name}</option>`).join("");
   box.innerHTML = `
     <section class="hero"><div class="hero-copy"><h1>Кабинет владельца</h1><p>Платежи подтверждайте только после поступления денег. Чек сам подписку не включает.</p></div></section>
+    <section class="card price-panel">
+      <div class="owner-top"><h2>Новая техника</h2><strong>${retail.catalog || 0}</strong></div>
+      <p>Прайс поставщика · ${esc(MarketPrices.date(retail.lastPriceUpdate))}<br>Устаревших цен · ${retail.expired || 0}</p>
+      <button class="btn" id="ownerPrices">Собрать прайс от закупки</button>
+      <button class="btn ghost" id="ownerChannel">Подготовить пост для MAX</button>
+      <small id="deskStatus" role="status"></small>
+      <details><summary>Обновить цены и наличие</summary>
+        <p>Автозагрузка · ${retail.feedEnabled ? "раз в 15 минут" : "источник не подключён"}</p>
+        ${retail.feedEnabled ? `<p>${esc(retail.feed?.message || "Ожидаем первую проверку")} ${esc(MarketPrices.date(retail.feed?.checkedAt))}</p>
+        <button class="btn" id="fetchFeed">Загрузить прайс сейчас</button>` : ""}
+        <label class="field">Вставьте прайс поставщика<textarea id="retailPriceText" placeholder="Категория: iPhone 17&#10;17 Pro 256 Black — 105 000 ₽ ✅"></textarea></label>
+        <label class="field">Дата прайса по Москве<input type="datetime-local" id="sourceDate"></label>
+        <button class="btn" id="retailPreview">Проверить строки</button>
+        <p id="previewResult" role="status"></p>
+        <button class="btn" id="retailImport" hidden>Обновить распознанные товары</button>
+        <p>Проверка доступности VK и Telegram не меняет цены.</p>
+        <button class="btn ghost" id="retailMonitor">Проверить доступность</button>
+      </details>
+      <details><summary>Наценка на витрине и история</summary>
+        <p>Эта настройка меняет цены для покупателей. Для разовой отправки используйте «Собрать прайс».</p>
+        <label class="field">Общая наценка, ₽<input type="number" min="0" inputmode="numeric" id="retailMarkup" value="${esc(retail.settings?.markupRub ?? 3000)}"></label>
+        <button class="btn ghost" id="retailSaveMarkup">Пересчитать витрину</button>
+        ${(retail.importReports || []).slice(0,5).map(r=>`<p>${esc(MarketPrices.date(r.at))} · Добавлено ${r.added} · Изменено ${r.changed??r.updated} · Пропущено ${r.skipped||0}</p>`).join("")}
+      </details>
+      <details><summary>Продвижение канала MAX</summary>
+        <div class="channel-qr">${promo.channelQr || ""}</div>
+        <p>Покажите код у стойки выдачи. Он ведёт прямо в канал MARKET PRO.</p>
+        <button class="btn ghost" id="downloadChannel">Скачать QR-код для печати</button>
+        <button class="btn ghost" data-copy="${esc(MarketPrices.channel)}">Скопировать ссылку на канал</button>
+        ${(promo.posts || []).filter(p=>p.id==="pin" || p.id==="poll").map(post=>`<p>${esc(post.text).replaceAll("\n","<br>")}</p><button class="btn ghost" data-copy="${esc(post.text)}">${post.id==="pin"?"Копировать закреп":"Копировать опрос"}</button>`).join("")}
+      </details>
+      <details><summary>Переходы в канал за 30 дней · ${retail.channelClicks || 0}</summary>
+        <p>Главная · ${retail.channelSources?.home || 0}<br>Каталог · ${retail.channelSources?.retail || 0}<br>Карточки · ${retail.channelSources?.product || 0}<br>Промостраница · ${retail.channelSources?.promo || 0}</p>
+        <p>Считаем нажатия. Число подписчиков смотрите в MAX.</p>
+      </details>
+      <a href="/promo">Страница для подписчиков</a>
+    </section>
     <div class="card"><h3>Развитие платформы</h3>
       <p>Готовность по модулям: <b>${growth.ready || 0}%</b>. Это оценка рабочих частей, не обещание запуска.</p>
       ${(growth.modules || []).map((item) => `<p><b>${esc(item.title)}</b> · ${item.ready}% · ${esc(item.status)}<br><span class="muted">${esc(item.note)}</span></p>`).join("")}
@@ -68,11 +105,6 @@ async function render() {
       <p>Выручка: ${retail.revenue || 0} ₽ · закупка: ${retail.purchaseCost || 0} ₽ · маржа: ${retail.margin || 0} ₽</p>
       <p>Ожидают: ${retail.pending || 0} · последнее обновление цен: ${esc(retail.lastPriceUpdate || "ещё не было")}</p>
       ${retail.stale ? "<p>Цены устарели и не выдаются покупателю как текущие.</p>" : ""}
-      <label class="field">Вставить прайс<textarea id="retailPriceText" placeholder="Категория и строки прайса"></textarea></label>
-      <button class="btn" id="retailImport">Импортировать прайс</button>
-      <label class="field">Наценка, ₽<input id="retailMarkup" value="${retail.settings?.markupRub || 3000}"/></label>
-      <button class="btn ghost" id="retailSaveMarkup">Сохранить наценку</button>
-      <button class="btn ghost" id="retailMonitor">Проверить разрешённые источники</button>
       <h3>Заказы</h3>
       ${(retail.orders || []).slice(0, 20).map((order) => `<p><b>${esc(order.number)}</b> · ${esc(order.name)} · ${esc(order.phone)} · ${esc(order.title)} · ${esc(order.status)}
         <br>Розница ${esc(order.retailPriceAtOrder || "уточнить")} · закупка ${esc(order.supplierPriceAtOrder || "уточнить")} · маржа ${esc(order.margin || "уточнить")}
@@ -215,6 +247,18 @@ async function render() {
     </div>`;
 }
 
+let verifiedImport = "";
+function readPriceText() {
+  const date = document.getElementById("sourceDate").value;
+  return { text: document.getElementById("retailPriceText").value, latestAt: date ? date + ":00+03:00" : "", full:false };
+}
+box.addEventListener("input", e => {
+  if (["sourceDate","retailPriceText"].includes(e.target.id)) {
+    verifiedImport = "";
+    document.getElementById("retailImport").hidden = true;
+    document.getElementById("previewResult").textContent = "";
+  }
+});
 box.onclick = async (e) => {
   const t = e.target.closest("button") || e.target;
   if (t.dataset.buy) await api("/api/owner/buyout", { method: "POST", body: JSON.stringify({ listingId: t.dataset.buy, action: "buy" }) });
@@ -259,14 +303,52 @@ box.onclick = async (e) => {
     alert(bound.ok ? "SUPER_OWNER закреплён." : bound.message || bound.code || "Не удалось закрепить.");
     return render();
   }
-  if (t.id === "retailImport") {
-    const result = await api("/api/owner/retail/import", { method: "POST", body: JSON.stringify({ text: document.getElementById("retailPriceText").value, full: false }) });
-    alert(result.ok ? `Распознано: ${result.preview?.recognized || result.added || 0}. Добавлено: ${result.added}. Обновлено: ${result.updated}.` : result.message || "Импорт не удался.");
-    return render();
-  }
-  if (t.id === "retailSaveMarkup") {
-    await api("/api/owner/retail/settings", { method: "POST", body: JSON.stringify({ markupRub: Number(document.getElementById("retailMarkup").value || 3000) }) });
-    return render();
+  if (["ownerPrices","ownerChannel","retailPreview","retailImport","retailSaveMarkup","fetchFeed"].includes(t.id)) {
+    const status = document.getElementById("deskStatus");
+    t.disabled = true;
+    try {
+      if (t.id === "ownerPrices" || t.id === "ownerChannel") {
+        const post = t.id === "ownerChannel";
+        const data = await api(post ? "/api/retail/prices" : "/api/owner/retail/prices");
+        if (!data.ok) return login();
+        return MarketPrices.show({...data, fetchedAt:Date.now()}, {channel:post});
+      }
+      if (t.id === "retailSaveMarkup") {
+        const value = document.getElementById("retailMarkup").value.trim();
+        if (!/^\d{1,7}$/.test(value)) return alert("Введите наценку целыми рублями.");
+        if (!confirm(`Применить наценку ${value} ₽ к закупочным ценам на витрине? Индивидуальные правила сохранятся.`)) return;
+        const result = await api("/api/owner/retail/settings", {method:"POST",body:JSON.stringify({markupRub:Number(value)})});
+        if (!result.ok) return alert(result.message || "Наценка не сохранена.");
+        return render();
+      }
+      if (t.id === "fetchFeed") {
+        const result = await api("/api/owner/retail/refresh",{method:"POST",body:"{}"});
+        alert(result.message || "Проверьте доступ к источнику.");
+        return render();
+      }
+      const payload = readPriceText();
+      const preview = t.id === "retailPreview";
+      const note = document.getElementById("previewResult");
+      if (!payload.latestAt || Date.parse(payload.latestAt)>Date.now()+300000) {
+        note.textContent="Укажите фактические дату и время прайса.";
+        return;
+      }
+      if (!preview && verifiedImport !== JSON.stringify(payload)) return;
+      const result = await api("/api/owner/retail/import", {method:"POST",body:JSON.stringify({...payload,preview})});
+      if (!result.ok) { note.textContent=result.message || "Не удалось импортировать."; return; }
+      if (preview) {
+        if (JSON.stringify(readPriceText()) !== JSON.stringify(payload)) return;
+        verifiedImport=JSON.stringify(payload);
+        note.textContent=`Распознано ${result.recognized} · Без цены ${result.askPrice || 0}. Остальные позиции каталога сохранятся.`;
+        document.getElementById("retailImport").hidden=false;
+        return;
+      }
+      verifiedImport="";
+      alert(`Добавлено ${result.added} · Изменено ${result.changed} · Пропущено ${result.skipped}`);
+      return render();
+    } catch { status.textContent="Нет связи. Проверьте состояние каталога перед повтором."; }
+    finally { t.disabled=false; }
+    return;
   }
   if (t.id === "retailMonitor") {
     const result = await api("/api/owner/retail/monitor", { method: "POST", body: "{}" });
@@ -302,6 +384,16 @@ box.onclick = async (e) => {
   if (t.id === "addTask") {
     const [assigneeType, assigneeId] = document.getElementById("taskWho").value.split(":");
     await api("/api/owner/task", { method: "POST", body: JSON.stringify({ title: document.getElementById("taskTitle").value, assigneeId, assigneeType, priority: document.getElementById("taskPri").value }) });
+  }
+  if (t.id === "downloadChannel") {
+    const svg=document.querySelector(".channel-qr svg");
+    if (!svg) return alert("Загрузите кабинет ещё раз.");
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:"image/svg+xml"}));
+    link.download="Market-Pro-MAX.svg";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    return;
   }
   if (t.dataset.copy) {
     try { await navigator.clipboard.writeText(t.dataset.copy); t.textContent = "Скопировано"; } catch { alert(t.dataset.copy); }

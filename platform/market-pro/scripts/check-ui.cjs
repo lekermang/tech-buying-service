@@ -42,7 +42,7 @@ test("MAX · шапка, звук, продажа, поиск и возврат 
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "market-ui-"));
   const server = createMarketServer({
     dataDir, ownerToken: "test-only", botToken: "", webhookSecret: "", publicBaseUrl: "",
-    enableLiveSync: false, requireMaxAuth: false,
+    enableLiveSync: false, requireMaxAuth: false, feedUrl:"",
   });
   let browser;
   t.after(async () => {
@@ -129,5 +129,61 @@ test("MAX · шапка, звук, продажа, поиск и возврат 
   await page.click("#backLot");
   assert.equal(await page.inputValue("#fMin"), "58800");
   assert.equal(await page.locator(".listing").count(), 1);
+  const imported = await fetch(origin+"/api/owner/retail/import", {
+    method:"POST", headers:{"x-market-token":"test-only","content-type":"application/json"},
+    body:JSON.stringify({latestAt:new Date().toISOString(), text:"Категория: iPhone 17\n17 Pro 256 Black — 100 000 ₽ ✅\n17 Pro 512 White - 110000 🚗\nКатегория: Samsung S\nS26 Ultra 12/256 Black - 91000 ✅",full:false})
+  });
+  assert.equal(imported.status,200);
+  await page.goto(origin+"/?startapp=shop");
+  await page.waitForSelector(".stock-row");
+  await page.selectOption("#retailCategory","iphone-17");
+  await page.fill("#retailQ","256");
+  await page.click("#retailPrices");
+  assert.equal(await page.inputValue("#pcat"),"iphone-17");
+  assert.equal(await page.inputValue("#pquery"),"256");
+  assert.match(await page.inputValue("#ptext"),/103 000 ₽/);
+  assert.doesNotMatch(await page.inputValue("#ptext"),/100 000|512 White|Samsung/);
+  await page.click('[data-amount="2000"]');
+  assert.match(await page.inputValue("#ptext"),/105 000 ₽/);
+  await page.fill("#pquery","");
+  await page.selectOption("#pcat","");
+  assert.equal(await page.innerText("#pcount"),"3 поз.");
+  await page.selectOption("#pstock","kaluga");
+  assert.equal(await page.isDisabled('[data-action="send"]'),true);
+  await page.click('[data-action="close"]');
+  await page.click(".stock-row >> nth=0");
+  await page.waitForSelector("[data-retailorder]");
+  await page.goto(origin+"/?startapp=prices");
+  await page.waitForSelector("#ptext");
+  assert.equal(await page.innerText("#pcount"),"3 поз.");
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,"canShare",{value:()=>true});
+    Object.defineProperty(navigator,"share",{value:async ({files})=>{window.sharedFile=await files[0].text();}});
+  });
+  await page.click('[data-action="manual"]');
+  await page.fill("#manualTime",new Date(Date.now()+10800000-600000).toISOString().slice(0,16));
+  await page.fill("#manualList","Тест - 40000 ✅");
+  await page.click('[data-action="send"]');
+  await page.click('[data-action="file"]');
+  await page.waitForFunction(()=>window.sharedFile?.includes("43 000 ₽"));
+  await page.goto(origin+"/owner");
+  await page.fill("#tok","test-only");
+  await page.click("#in");
+  await page.click("#ownerPrices");
+  assert.match(await page.inputValue("#ptext"),/103 000 ₽/);
+  await page.click('[data-amount="0"]');
+  assert.doesNotMatch(await page.inputValue("#ptext"),/100 000/);
+  assert.ok(await page.isDisabled('[data-action="csv"]'));
+  await page.check("#pconfirm");
+  assert.match(await page.inputValue("#ptext"),/100 000 ₽/);
+  await page.click('[data-amount="5000"]');
+  assert.match(await page.inputValue("#ptext"),/105 000 ₽/);
+  await page.click('[data-action="close"]');
+  await page.click("#ownerChannel");
+  assert.ok(await page.isChecked("#pchannel"));
+  assert.match(await page.inputValue("#ptext"),/103 000 ₽/);
+  await page.goto(origin+"/promo");
+  await page.click('a[href="/?startapp=shop"]');
+  await page.waitForSelector("#retailPrices");
   assert.deepEqual(errors, []);
 });

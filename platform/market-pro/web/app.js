@@ -39,7 +39,7 @@ const state = {
   photoNote: "",
   photoBusy: false,
   theme: localStorage.getItem("mp_theme") || (window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light"),
-  retail: { category: "", q: "", stock: "", brand: "", storage: "", color: "", sim: "", minPrice: "", maxPrice: "", itemId: "", compare: JSON.parse(localStorage.getItem("mp_retail_compare") || "[]") },
+  retail: { ...retailDefaults(), itemId: "", compare: JSON.parse(localStorage.getItem("mp_retail_compare") || "[]") },
   retailHome: null,
   retailCatalog: null,
   retailItem: null,
@@ -55,6 +55,8 @@ const CATS = [
   ["other", "Другое", "/assets/cat-other-vivid.jpg"],
 ];
 const paths = {
+  list: "M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h6",
+  refresh: "M20 5v5h-5M4 19v-5h5M19 9a8 8 0 0 0-14-2M5 15a8 8 0 0 0 14 2",
   home: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z",
   buy: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   add: "M5 12h14M12 5v14",
@@ -150,6 +152,9 @@ const api = async (path, options = {}) => {
 function mount(html, scroll = 0) {
   document.getElementById("app").innerHTML = html;
   window.scrollTo(0, scroll);
+  document.querySelectorAll(".stock-row img,.new-detail img").forEach(img => {
+    img.onerror = () => { img.onerror = null; img.src = "/assets/cat-other-vivid.jpg"; };
+  });
   const gallery = document.querySelector(".gallery");
   gallery?.addEventListener("scroll", () => {
     const index = Math.round(gallery.scrollLeft / gallery.clientWidth);
@@ -312,18 +317,18 @@ function marketHome(home = state.home) {
   const newest = home.newest || [];
   const privateAccount = state.me?.user?.accountType === "seller";
   return `
-    ${searchBar(true)}
-    <section class="showcase" aria-label="Продать технику или найти свою">
-      <div class="kicker">${icon("shield")} Телефон скрыт</div>
-      <h1>Биржа техники<br>по всей России</h1>
-      <button class="btn" id="entrySeller" aria-label="Разместить объявление">Продать технику ${icon("arrow")}</button>
+    ${newHero()}
+    <section class="home-board" aria-label="Продать технику или найти свою">
+      <div class="section-head"><h2>Биржа б/у</h2><button class="text-btn" id="guestBuy">Все лоты ${icon("next")}</button></div>
+      ${searchBar(true)}
+      <div class="home-sell">
+        <button id="entrySeller">${icon("add")}Продать технику</button>
+        <button ${privateAccount ? 'data-view="shelves"' : 'id="entryPro"'}>${icon("store")}${state.me ? privateAccount ? "Витрины" : "Моя витрина" : "Для бизнеса"}</button>
+      </div>
     </section>
-    <div class="quick">
-      <button id="guestBuy">${icon("buy")}<span><b>Биржа</b><small>Все товары</small></span>${icon("next")}</button>
-      <button ${privateAccount ? 'data-view="shelves"' : 'id="entryPro"'}>${icon("store")}<span><b>${state.me ? privateAccount ? "Витрины" : "Моя витрина" : "Для бизнеса"}</b><small>${state.me ? privateAccount ? "Все продавцы" : "Мои товары" : "7 дней PRO"}</small></span>${icon("next")}</button>
-    </div>
+    ${channelStrip()}
     <section>
-      <div class="section-head"><h2>Категории</h2><button class="text-btn" id="allCats" aria-expanded="false" aria-controls="categories">Все ${icon("next")}</button></div>
+      <div class="section-head"><h2>Категории б/у</h2><button class="text-btn" id="allCats" aria-expanded="false" aria-controls="categories">Все ${icon("next")}</button></div>
       <div class="categories" id="categories">${CATS.map(([id, title, img]) => `<button data-catgo="${id}"><img loading="lazy" src="${img}" alt=""/><span>${title}</span></button>`).join("")}</div>
     </section>
     <section>
@@ -331,7 +336,6 @@ function marketHome(home = state.home) {
       ${newest.length ? lotCards(newest.slice(0,4)) : `<p class="muted hint">На бирже пока нет товаров. Ниже показаны образцы оформления.</p>${lotCards(home.examples?.slice(0,2))}`}
     </section>
     <section class="card menu">
-      <button data-view="retail">${icon("store")}<span><b>Новая техника в Калуге</b><small>Каталог Скупка24 без подписки</small></span>${icon("next")}</button>
       <button data-view="shelves">${icon("profile")}<span><b>Витрины продавцов</b><small>Товары магазинов и скупщиков</small></span>${icon("next")}</button>
       <button data-view="trade">${icon("tag")}<span><b>Опт, выкуп и аукционы</b><small>Партии, обмен и торг</small></span>${icon("next")}</button>
       <button id="scanQr">${icon("qr")}<span><b>Сканировать QR-код</b><small>Открыть ссылку в MAX</small></span>${icon("next")}</button>
@@ -350,92 +354,11 @@ function retailPrice(item) {
   if (!item) return "Цена уточняется";
   if (item.stale) return "Цена на проверке";
   if (item.askPrice || !item.retailPrice) return "Цену уточняйте";
-  return `${item.retailPrice} ₽`;
-}
-
-function retailCards(items) {
-  if (!items?.length) return `<p class="muted">В этой подборке пока нет реальных товаров.</p>`;
-  return `<div class="retail-grid">${items.map((item) => `
-    <button class="retail-card" data-retail="${esc(item.id)}">
-      <img loading="lazy" decoding="async" src="${esc(photoSrc(item.photos?.[0]))}" alt=""/>
-      <em class="stock-pill ${esc(item.stock || "")}">${esc(item.stockLabel)}</em>
-      ${item.photoNote && item.photoNote.includes("заглушка") ? `<em class="muted">${esc(item.photoNote)}</em>` : ""}
-      <b>${esc(item.title)}</b>
-      <span>${esc([item.storage, item.color, item.region, item.sim].filter(Boolean).join(" · "))}</span>
-      <strong>${esc(retailPrice(item))}</strong>
-    </button>`).join("")}</div>`;
+  return `${Number(item.retailPrice).toLocaleString("ru-RU")} ₽`;
 }
 
 function optionList(values, current, emptyLabel) {
   return `<option value="">${emptyLabel}</option>${(values || []).map((value) => `<option value="${esc(value)}" ${current === value ? "selected" : ""}>${esc(value)}</option>`).join("")}`;
-}
-
-function retailView() {
-  const home = state.retailHome || {};
-  const catalog = state.retailCatalog || { items: [], categories: [] };
-  return `
-    <section class="hero photo">
-      <img src="/assets/hero-vivid.jpg" alt=""/>
-      <div class="hero-copy">
-        <p class="eyebrow">Скупка24 · Калуга</p>
-        <h1>Новая техника</h1>
-        <p>Розничный каталог без подписки. Цены и наличие подтверждаются перед выдачей.</p>
-      </div>
-    </section>
-    ${home.stale ? `<div class="card"><p>Последнее подтверждённое обновление: ${esc(home.latestAt || "нет данных")}. Старые цены не выдаются за текущие.</p></div>` : ""}
-    <div class="card search-card filter-card">
-      <div class="filter-head">
-        <h3>Фильтры</h3>
-        <span class="muted">${catalog.total || 0} товаров</span>
-      </div>
-      <label class="field">Поиск<input id="retailQ" value="${esc(state.retail.q)}" placeholder="iPhone, Dyson, Samsung"/></label>
-      <div class="chips">
-        ${[["", "Все"], ["kaluga", "Калуга"], ["supplier", "У поставщика"], ["preorder", "Под заказ"], ["ask", "Уточнить"]].map(([id, title]) => `<button class="btn ghost ${state.retail.stock === id ? "ok" : ""}" data-retailstock="${id}">${title}</button>`).join("")}
-      </div>
-      <div class="filter-grid">
-        <label class="field">Бренд<select id="retailBrand">${optionList(catalog.facets?.brands || catalog.brands, state.retail.brand, "Все бренды")}</select></label>
-        <label class="field">Память<select id="retailStorage">${optionList(catalog.facets?.storages, state.retail.storage, "Любая")}</select></label>
-        <label class="field">Цвет<select id="retailColor">${optionList(catalog.facets?.colors, state.retail.color, "Любой")}</select></label>
-        <label class="field">SIM<select id="retailSim">${optionList(catalog.facets?.sims, state.retail.sim, "Любая")}</select></label>
-        <label class="field">Цена от<input id="retailMin" inputmode="numeric" value="${esc(state.retail.minPrice)}" placeholder="${esc(catalog.facets?.minPrice || "")}"/></label>
-        <label class="field">Цена до<input id="retailMax" inputmode="numeric" value="${esc(state.retail.maxPrice)}" placeholder="${esc(catalog.facets?.maxPrice || "")}"/></label>
-      </div>
-      <div class="row">
-        <button class="btn" id="retailSearch">Показать</button>
-        <button class="btn ghost" id="retailReset">Сбросить</button>
-      </div>
-    </div>
-    <div class="card">
-      <h3>Категории</h3>
-      <div class="cats">${(catalog.categories || home.categories || []).map((cat) => `<button class="cat ${state.retail.category === cat.id ? "active" : ""}" data-retailcat="${esc(cat.id)}"><img loading="lazy" src="${esc(photoSrc(cat.cover))}" alt=""/><span>${esc(cat.title)} · ${cat.count}</span></button>`).join("") || "<p class='muted'>Категории появятся после импорта прайса.</p>"}</div>
-    </div>
-    ${state.retail.category || state.retail.q || state.retail.stock || state.retail.brand ? "" : `<div class="card"><h3>Товары в наличии у поставщика</h3>${retailCards(home.inStock)}</div>`}
-    <div class="card"><h3>Каталог</h3>${retailCards(catalog.items)}</div>
-    <div class="card">
-      <button class="btn ghost" data-view="retailCompare">Сравнение</button>
-      <button class="btn ghost" data-view="retailOrders">Мои заказы</button>
-    </div>`;
-}
-
-function retailItemView() {
-  const data = state.retailItem || {};
-  const item = data.item;
-  if (!item) return `<div class="card"><p>Товар не найден.</p><button class="btn" data-view="retail">К каталогу</button></div>`;
-  return `
-    <div class="card">
-      <img class="ph" src="${esc(photoSrc(item.photos?.[0]))}" alt=""/>
-      <p class="muted">${esc(item.photoNote || "")}</p>
-      <h2>${esc(item.title)}</h2>
-      <p>${esc([item.storage, item.ram, item.color, item.region, item.sim, item.kit].filter(Boolean).join(" · "))}</p>
-      <p class="stat">${esc(retailPrice(item))}</p>
-      <p>${esc(item.stockLabel)}</p>
-      <p class="muted">${esc(item.fulfillment)}</p>
-      <p class="muted">Срок поставщика «на следующий день» для Калуги не обещается без подтверждения логистики.</p>
-      <div class="retail-variants">${(data.variants || []).map((variant) => `<button class="btn ghost" data-retail="${esc(variant.id)}">${esc([variant.color, variant.storage, variant.sim, variant.region].filter(Boolean).join(" · ") || variant.title)}</button>`).join("")}</div>
-      <button class="btn" data-retailorder="${esc(item.id)}">Заказать</button>
-      <button class="btn ghost" data-compare="${esc(item.id)}">Сравнить</button>
-      <button class="btn ghost" data-view="retail">Назад</button>
-    </div>`;
 }
 
 function retailOrderView() {
@@ -444,10 +367,10 @@ function retailOrderView() {
   if (!item) return `<div class="card"><p>Товар не найден.</p></div>`;
   return `
     <div class="card">
-      <h2>Заказ</h2>
+      <button class="text-btn" data-view="retailItem">${icon("back")}К товару</button><h2>Заказ</h2>
       <p>${esc(item.title)} · ${esc(retailPrice(item))}</p>
-      <label class="field">Имя<input id="ordName" value="${esc(saved.name || state.me?.name || "")}"/></label>
-      <label class="field">Телефон<input id="ordPhone" value="${esc(saved.phone || "")}"/></label>
+      <label class="field">Имя<input id="ordName" autocomplete="name" value="${esc(saved.name || state.me?.name || "")}"/></label>
+      <label class="field">Телефон<input id="ordPhone" type="tel" autocomplete="tel" value="${esc(saved.phone || "")}"/></label>
       <button class="btn ghost" id="maxPhoneOrder" type="button">Взять телефон из MAX</button>
       <label class="field">Город<input id="ordCity" value="${esc(saved.city || "Калуга")}"/></label>
       <label class="field">Получение
@@ -468,12 +391,17 @@ function retailOrdersView() {
 
 async function retailCompareView() {
   const ids = state.retail.compare || [];
-  const items = [];
-  for (const id of ids) {
-    const data = await api(`/api/retail/item?id=${encodeURIComponent(id)}`);
-    if (data.item) items.push(data.item);
-  }
-  return `<div class="card"><h2>Сравнение</h2>${items.map((item) => `<p><b>${esc(item.title)}</b><br>${esc(retailPrice(item))} · ${esc(item.stockLabel)} · ${esc(item.storage || "")} · ${esc(item.color || "")}</p>`).join("") || "<p class='muted'>Добавьте товары из карточки.</p>"}<button class="btn" data-view="retail">К каталогу</button></div>`;
+  const variants = await Promise.all(ids.map(id => api(`/api/retail/item?id=${encodeURIComponent(id)}`)));
+  const items = variants.map(v=>v.item).filter(Boolean);
+  return `<div class="detail-tools"><button class="text-btn" data-view="retail">${icon("back")}К каталогу</button>
+    ${ids.length?'<button class="text-btn" id="clearCompare">Очистить</button>':""}</div>
+    <h2>Сравнение · ${items.length} из 4</h2>
+    ${items.map(item => `<article class="card">
+      <h3>${esc(MarketPrices.title(item))}</h3>
+      <strong>${esc(retailPrice(item))}</strong>
+      <p class="muted">${esc([item.storage,item.color,item.sim,item.stale?"Наличие уточняется":item.stockLabel].filter(Boolean).join(" · "))}</p>
+      <div class="row"><button class="btn" data-retail="${esc(item.id)}">Открыть</button><button class="btn ghost" data-removecompare="${esc(item.id)}">Убрать</button></div>
+    </article>`).join("") || "<p class='muted'>Нажмите «Сравнить» в карточках товаров, которые хотите сопоставить.</p>"}`;
 }
 
 function chipRow(items, current, attr) {
@@ -631,6 +559,7 @@ function buyView(exchange) {
   if (state.sort !== "recent") items.sort((a,b) => (a.price-b.price) * (state.sort === "low" ? 1 : -1));
   return `
     ${state.notice ? `<p class="notice">${esc(state.notice)}</p>` : ""}
+    ${marketDoors("buy")}
     <div class="section-head"><h1>Биржа <small>${items.length}</small></h1>
       <label class="sort">${icon("sort")}<select id="sort" aria-label="Сортировка">${[["recent","Сначала новые"],["low","Сначала дешевле"],["high","Сначала дороже"]].map(([key,title]) => `<option value="${key}" ${key === state.sort ? "selected" : ""}>${title}</option>`).join("")}</select></label>
     </div>
@@ -1129,8 +1058,9 @@ function navigate(view) {
     state.chatId = "";
     state.community = "";
   }
+  const backToStore = view === "retail" && state.view === "retailItem";
   state.view = view;
-  return render();
+  return render(backToStore ? state.catalogScroll || 0 : 0);
 }
 
 function goBack() {
@@ -1158,6 +1088,7 @@ function syncMaxChrome() {
 let renderVersion = 0;
 async function render(scroll = 0) {
   const version = ++renderVersion;
+  const before = document.getElementById("retailQ")?.value;
   const app = document.getElementById("app");
   app.setAttribute("aria-busy", "true");
   try {
@@ -1174,7 +1105,19 @@ async function render(scroll = 0) {
     nav();
     syncMaxChrome();
     const html = await pageContent();
-    if (version === renderVersion) mount(html, scroll);
+    if (version === renderVersion) {
+      // A category request can finish after the next keystroke. Preserve the unfinished search.
+      const current = document.getElementById("retailQ");
+      const draft = current?.value;
+      const focused = current && current === document.activeElement;
+      const caret = current?.selectionStart;
+      mount(html, scroll);
+      const next = document.getElementById("retailQ");
+      if (next && current && draft !== before) {
+        next.value = draft;
+        if (focused) { next.focus({preventScroll:true}); next.setSelectionRange(caret,caret); }
+      }
+    }
   } catch {
     if (version === renderVersion) mount(`<section class="card empty"><h2>Не удалось загрузить раздел</h2><p class="muted">Проверьте соединение и попробуйте ещё раз.</p><button class="btn" id="retry">Повторить</button></section>`);
   } finally {
@@ -1192,20 +1135,15 @@ async function pageContent() {
     return homeView();
   }
   if (state.view === "retail") {
-    state.retailHome = await api("/api/retail/home");
-    state.retailCatalog = await api(`/api/retail/catalog?${new URLSearchParams({
-      category: state.retail.category,
-      q: state.retail.q,
-      stock: state.retail.stock,
-      brand: state.retail.brand,
-      storage: state.retail.storage,
-      color: state.retail.color,
-      sim: state.retail.sim,
-      minPrice: state.retail.minPrice,
-      maxPrice: state.retail.maxPrice,
-      limit: "500",
-      spread: state.retail.category || state.retail.q || state.retail.brand ? "" : "1",
-    })}`);
+    const query = retailQuery().toString();
+    let data = await api("/api/retail/catalog?" + query);
+    if (state.view !== "retail" || query !== retailQuery().toString()) return "";
+    if (!data.ok) throw new Error("Каталог недоступен");
+    if (state.retail.offset && data.total <= state.retail.offset) {
+      state.retail.offset = 0;
+      data = await api("/api/retail/catalog?" + retailQuery());
+    }
+    state.retailCatalog = data;
     return retailView();
   }
   if (["retailItem", "retailOrder"].includes(state.view)) {
@@ -1285,6 +1223,7 @@ async function compressPhoto(file) {
 document.getElementById("app").addEventListener("submit", async e => {
   e.preventDefault();
   const form = e.target;
+  if (form.id === "retailForm") return runRetailSearch();
   if (form.id === "homeForm") return startSearch();
   if (form.id === "exchangeForm") return applyFilters();
   if (form.id === "chatForm") {
@@ -1332,6 +1271,12 @@ document.getElementById("app").addEventListener("input", (e) => {
 });
 
 document.getElementById("app").onchange = async (e) => {
+  if (e.target.id === "retailCategory") {
+    const category = e.target.value;
+    Object.assign(state.retail, retailDefaults(), {category, q:document.getElementById("retailQ").value.trim()});
+    return render();
+  }
+  if (e.target.id === "retailSort") return runRetailSearch();
   if (e.target.id === "sort") {
     state.sort = e.target.value;
     return applyFilters();
@@ -1388,6 +1333,8 @@ async function share(text, link) {
 
 async function onAction(t) {
   dismissToast();
+  if (["newFilters","homePrices","retailPrices","applyRetail","refreshRetail","clearRetail","retailReset","resetNew"].includes(t.id)
+     || t.dataset.page || t.hasAttribute("data-retailstock") || t.dataset.shareproduct) return onRetailAction(t);
   if (t.id === "retry") return render();
   if (t.id === "backLot" || t.id === "backEntry") return goBack();
   if (t.id === "allCats") {
@@ -1473,35 +1420,24 @@ async function onAction(t) {
   if (t.dataset.catgo) return startSearch(t.dataset.catgo);
   if (t.dataset.view) return navigate(t.dataset.view);
   if (t.dataset.retailcat) { state.retail.category = t.dataset.retailcat; state.view = "retail"; return render(); }
-  if (t.dataset.retail) { state.retail.itemId = t.dataset.retail; state.view = "retailItem"; return render(); }
+  if (t.dataset.retail) { if (state.view === "retail") state.catalogScroll = window.scrollY; state.retail.itemId = t.dataset.retail; state.view = "retailItem"; return render(); }
   if (t.dataset.retailorder) { state.retail.itemId = t.dataset.retailorder; state.view = "retailOrder"; return render(); }
-  if (t.dataset.compare) {
-    state.retail.compare = [...new Set([...(state.retail.compare || []), t.dataset.compare])].slice(0, 4);
+  if (t.dataset.compare || t.dataset.removecompare || t.id === "clearCompare") {
+    const ids = state.retail.compare;
+    if (t.dataset.compare && !ids.includes(t.dataset.compare) && ids.length >= 4) {
+      toast("Уберите один товар из сравнения. Можно выбрать до четырёх.");
+      return navigate("retailCompare");
+    }
+    state.retail.compare = t.id === "clearCompare" ? [] : t.dataset.removecompare
+      ? ids.filter(id=>id!==t.dataset.removecompare)
+      : [...new Set([...ids, t.dataset.compare])];
     localStorage.setItem("mp_retail_compare", JSON.stringify(state.retail.compare));
-    alert("Товар добавлен к сравнению.");
-    return;
-  }
-  if (t.dataset.retailstock !== undefined) {
-    state.retail.stock = t.dataset.retailstock;
-    return render();
-  }
-  if (t.id === "retailSearch") {
-    state.retail.q = document.getElementById("retailQ")?.value || "";
-    state.retail.brand = document.getElementById("retailBrand")?.value || "";
-    state.retail.storage = document.getElementById("retailStorage")?.value || "";
-    state.retail.color = document.getElementById("retailColor")?.value || "";
-    state.retail.sim = document.getElementById("retailSim")?.value || "";
-    state.retail.minPrice = document.getElementById("retailMin")?.value || "";
-    state.retail.maxPrice = document.getElementById("retailMax")?.value || "";
-    return render();
-  }
-  if (t.id === "retailReset") {
-    state.retail = { ...state.retail, category: "", q: "", stock: "", brand: "", storage: "", color: "", sim: "", minPrice: "", maxPrice: "" };
-    return render();
+    return navigate("retailCompare");
   }
   if (t.id === "ordSend") {
     const payload = {
       productId: state.retail.itemId,
+      expectedPrice: state.retailItem.item.retailPrice,
       name: document.getElementById("ordName").value,
       phone: document.getElementById("ordPhone").value,
       city: document.getElementById("ordCity").value || "Калуга",
@@ -1511,7 +1447,10 @@ async function onAction(t) {
       acceptPriceCheck: Boolean(document.getElementById("ordRecheck")?.checked),
     };
     const result = await api("/api/retail/order", { method: "POST", body: JSON.stringify(payload) });
-    if (!result.ok) return alert(result.message || "Не удалось оформить заказ.");
+    if (!result.ok) {
+      if (result.code === "price_changed") await navigate("retailItem");
+      return toast(result.message || "Не удалось оформить заказ.");
+    }
     localStorage.setItem("mp_retail_customer", JSON.stringify({ name: payload.name, phone: payload.phone, city: payload.city }));
     const ids = JSON.parse(localStorage.getItem("mp_retail_orders") || "[]");
     localStorage.setItem("mp_retail_orders", JSON.stringify([result.order.id, ...ids].slice(0, 20)));
@@ -1894,6 +1833,7 @@ function applyLaunch(payload) {
   const join = String(payload || "").toLowerCase().split(/[^a-z]/)[0];
   if (join === "sellers" || join === "customers") state.entry = "seller";
   if (join === "buyers" || join === "suppliers" || join === "pro") state.entry = "pro";
+  if (join === "prices") { state.view = "retail"; state.openPrices = true; }
   if (join === "market") {
     state.entry = "";
     state.section = "";
@@ -1956,6 +1896,10 @@ async function start() {
     if (window.WebApp?.initData) clearSession();
     toast("Не удалось проверить вход. Откройте приложение ещё раз.");
   }
-  return render();
+  await render();
+  if (state.openPrices && state.view === "retail") {
+    state.openPrices = false;
+    await pricePreview(true).catch(() => toast("Прайс пока недоступен."));
+  }
 }
 start();

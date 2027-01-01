@@ -142,28 +142,44 @@ export function applyRetailImport(state, items = [], meta = {}) {
   const now = meta.updatedAt || nowIso();
   let added = 0;
   let updated = 0;
+  let changed = 0;
+  let skipped = 0;
+  const existing = new Map(Object.values(retail.products).map(item => [item.key, item]));
+  if (!Array.isArray(items) || !items.length) return fail("empty", "Не найдено ни одной строки с товаром. Каталог сохранён.");
   const seen = new Set();
   for (const raw of items) {
+    if (!raw || typeof raw !== "object") { skipped++; continue; }
     const key = productKey(raw);
     seen.add(key);
-    const current = Object.values(retail.products).find((item) => item.key === key);
+    const current = existing.get(key);
+    const updatedAt = raw.updatedAt || meta.latestAt || meta.updatedAt || (raw.source === "danel" ? "" : now);
+    const time = Date.parse(updatedAt);
+    if (!Number.isFinite(time) || time > Date.now() + 300000 || time < Date.parse(current?.updatedAt || "")
+      || !raw.title || !raw.model || (raw.askPrice && raw.raw && !/уточняйте/i.test(raw.raw))
+      || (!raw.askPrice && !(Number.isSafeInteger(raw.supplierPrice) && raw.supplierPrice > 0))) {
+      skipped++;
+      continue;
+    }
     const next = applyPrice(
       {
         ...(current || {}),
+        ...raw,
         id: current?.id || makeId("rtl"),
         key,
-        ...raw,
-        stock: raw.stock === "supplier" ? "supplier" : raw.askPrice ? "ask" : raw.stock || "preorder",
+        stock: raw.askPrice ? "ask" : raw.stock || "preorder",
         kalugaQty: current?.kalugaQty || 0,
         photos: current?.photos || [],
-        photoNote: raw.photoSource ? "фото из разрешённого каталога модели" : "нейтральная заглушка",
-        updatedAt: raw.updatedAt || now,
+        photoSource: raw.photoSource || current?.photoSource || "",
+        photoNote: raw.photoSource ? "фото из разрешённого каталога модели" : current?.photoNote || "нейтральная заглушка",
+        updatedAt,
         source: raw.source || "danel",
       },
       retail.settings,
     );
+    existing.set(key, next);
     if (current) {
       if (current.supplierPrice !== next.supplierPrice || current.stock !== next.stock) {
+        changed++;
         retail.priceHistory.unshift({
           at: now,
           productId: current.id,
@@ -179,26 +195,31 @@ export function applyRetailImport(state, items = [], meta = {}) {
       added += 1;
     }
   }
-  if (meta.full !== false) {
+  if (!added && !updated) return fail("no_change", "Нет подходящих строк. Проверьте даты, модели и цены. Действующий прайс сохранён.");
+  if (meta.full !== false && !skipped) {
     const importedCats = new Set(items.map((item) => item.sourceCategory).filter(Boolean));
     for (const item of Object.values(retail.products)) {
-      if (item.source === (meta.source || "danel") && importedCats.has(item.sourceCategory) && !seen.has(item.key) && item.stock !== "sold") {
+      if (item.source === (meta.source || "danel") && importedCats.has(item.sourceCategory) && !seen.has(item.key) && item.stock !== "sold"
+        && Date.parse(item.updatedAt) <= Date.parse(meta.latestAt || now)) {
         item.stock = "unavailable";
       }
     }
   }
   retail.priceHistory = retail.priceHistory.slice(0, 1000);
-  retail.suppliers.danel.lastUpdate = meta.latestAt || now;
+  const newest = Object.values(retail.products).reduce((max, p) => Math.max(max, Date.parse(p.updatedAt) || 0), 0);
+  retail.suppliers.danel.lastUpdate = new Date(newest).toISOString();
   retail.suppliers.danel.productCount = Object.values(retail.products).filter((item) => item.stock !== "unavailable" && item.stock !== "sold").length;
   retail.suppliers.danel.status = "ok";
   const report = {
     at: nowIso(),
     added,
     updated,
+    changed,
+    skipped,
     total: Object.keys(retail.products).length,
-    photos: items.filter((item) => item.photoSource).length,
-    askPrice: items.filter((item) => item.askPrice).length,
-    latestAt: meta.latestAt || now,
+    photos: items.filter((item) => item?.photoSource).length,
+    askPrice: items.filter((item) => item?.askPrice).length,
+    latestAt: retail.suppliers.danel.lastUpdate,
   };
   retail.importReports.unshift(report);
   retail.importReports = retail.importReports.slice(0, 30);
@@ -215,8 +236,8 @@ export function repriceRetail(state) {
 
 function stale(retail, item, now = Date.now()) {
   const hours = Number(retail.settings.staleHours || 72);
-  const at = Date.parse(item.updatedAt || retail.suppliers.danel.lastUpdate || 0);
-  return !at || now - at > hours * 3600000;
+  const at = Date.parse(item.updatedAt || "");
+  return !at || at > now + 300000 || now - at >= hours * 3600000;
 }
 
 export function publicRetailProduct(retail, item, now = Date.now()) {
@@ -243,11 +264,12 @@ export function publicRetailProduct(retail, item, now = Date.now()) {
     photoNote: item.photoSource || item.photos?.length ? (item.photoNote || "фото из разрешённого каталога модели") : "нейтральная заглушка категории",
     updatedAt: item.updatedAt,
     stale: outdated,
+    validUntil: new Date((Date.parse(item.updatedAt || "") || 0) + Number(retail.settings.staleHours || 72) * 3600000).toISOString(),
     fulfillment: "Самовывоз или получение в Калуге после подтверждения наличия.",
   };
 }
 
-export function listRetailCatalog(state, query = {}) {
+export function listRetailCatalog(state, query = {}, allRows = false) {
   const retail = ensureRetailState(state);
   let items = Object.values(retail.products)
     .map((item) => publicRetailProduct(retail, item))
@@ -269,12 +291,23 @@ export function listRetailCatalog(state, query = {}) {
   if (query.storage) items = items.filter((item) => item.storage === query.storage);
   if (query.sim) items = items.filter((item) => item.sim === query.sim);
   if (query.q) {
-    const q = String(query.q).toLowerCase();
-    items = items.filter((item) => `${item.title} ${item.brand} ${item.model} ${item.color} ${item.storage}`.toLowerCase().includes(q));
+    const terms = String(query.q).trim().toLowerCase().split(/\s+/);
+    items = items.filter(item => {
+      const haystack = `${item.title} ${item.category} ${item.brand} ${item.color} ${item.storage} ${item.sim}`.toLowerCase();
+      return terms.every(term => haystack.includes(term));
+    });
   }
   if (query.minPrice) items = items.filter((item) => item.retailPrice && item.retailPrice >= Number(query.minPrice));
   if (query.maxPrice) items = items.filter((item) => item.retailPrice && item.retailPrice <= Number(query.maxPrice));
   items.sort((a, b) => catalogRank(a.category) - catalogRank(b.category) || (STOCK_ORDER[a.stock] || 9) - (STOCK_ORDER[b.stock] || 9) || String(a.title).localeCompare(b.title, "ru"));
+  if (query.sort === "low" || query.sort === "high") {
+    const sign = query.sort === "low" ? 1 : -1;
+    items.sort((a,b) => Number(a.askPrice) - Number(b.askPrice) || sign * (a.retailPrice - b.retailPrice));
+  }
+  if (query.sort === "stock") items.sort((a,b) => Number(a.askPrice) - Number(b.askPrice) || (STOCK_ORDER[a.stock] || 9) - (STOCK_ORDER[b.stock] || 9));
+  if (query.priced === "1") items = items.filter(p => !p.askPrice && p.retailPrice > 0);
+  const offset = Math.max(0, Math.floor(Number(query.offset) || 0));
+  const limit = Math.max(1, Math.min(500, Math.floor(Number(query.limit) || 200)));
   const categories = RETAIL_CATEGORIES.map((cat) => {
     const inCat = Object.values(retail.products).filter((item) => item.category === cat.id && item.stock !== "unavailable" && item.stock !== "sold");
     const pictured = inCat.find((item) => item.photoSource || item.photos?.length);
@@ -293,8 +326,24 @@ export function listRetailCatalog(state, query = {}) {
     brands: facets.brands,
     facets,
     total: items.length,
-    items: query.spread ? catalogPage(items, Math.min(500, Number(query.limit || 200))) : items.slice(0, Math.min(500, Number(query.limit || 200))),
+    priced: items.filter(p => !p.askPrice && p.retailPrice > 0).length,
+    expired: items.filter(p => p.stale).length,
+    items: allRows ? items : query.spread ? catalogPage(items, limit) : items.slice(offset, offset + limit),
   };
+}
+
+// Source prices are returned only to an authenticated owner. No raw import rows are exported.
+export function priceRows(state, query = {}, owner = false) {
+  const { items, latestAt, categories } = listRetailCatalog(state, query, true);
+  const rows = [];
+  for (const p of items) {
+    const value = owner ? state.retail.products[p.id].supplierPrice : p.retailPrice;
+    if (p.stale || p.askPrice || !Number.isSafeInteger(value) || value <= 0) continue;
+    rows.push({ id: p.id, title: p.title, category: p.category, sim: p.sim, storage: p.storage, brand:p.brand, color:p.color,
+      stock: p.stock, label: p.stockLabel, base: value, validUntil: p.validUntil, updatedAt: p.updatedAt });
+  }
+  return { ok: true, rows, latestAt, total: items.length, excluded: items.length - rows.length,
+    basis: owner ? "purchase" : "retail", categories: categories.map(({ id, title }) => ({ id, title })) };
 }
 
 export function retailHome(state) {
@@ -322,7 +371,10 @@ export function createRetailOrder(state, input = {}, now = Date.now(), buyer = n
   if (!name || !phone) return fail("contacts", "Укажите имя и телефон.");
   const pub = publicRetailProduct(retail, product, now);
   if (!pub) return fail("unavailable", "Товар сейчас недоступен.");
-  if (pub.stale && !input.acceptPriceCheck) {
+  if (Object.hasOwn(input, "expectedPrice") && input.expectedPrice !== pub.retailPrice) {
+    return fail("price_changed", "Цена изменилась. Откройте карточку ещё раз и проверьте новую цену.");
+  }
+  if ((pub.stale || pub.askPrice) && !input.acceptPriceCheck) {
     return fail("stale_price", "Цена устарела. Оформление возможно только как заявка на повторную проверку наличия и стоимости.");
   }
   const phoneKey = phone.replace(/\D/g, "");
@@ -418,6 +470,8 @@ export function retailOwnerDashboard(state, now = Date.now()) {
   const orders = Object.values(retail.orders);
   const today = orders.filter((item) => Date.parse(item.createdAt) > now - 86400000);
   const issued = orders.filter((item) => item.status === "issued");
+  const since = new Date(now + 10800000 - 29*86400000).toISOString().slice(0,10);
+  const recent = Object.entries(retail.channelStats || {}).filter(([day])=>day>=since).map(([,counts])=>counts);
   return {
     ok: true,
     ordersToday: today.length,
@@ -428,7 +482,15 @@ export function retailOwnerDashboard(state, now = Date.now()) {
     pending: orders.filter((item) => !["issued", "cancelled", "returned"].includes(item.status)).length,
     catalog: Object.values(retail.products).filter((item) => item.stock !== "unavailable" && item.stock !== "sold").length,
     suppliers: Object.values(retail.suppliers),
+    channelClicks: recent.reduce((sum, day) => sum + Object.values(day).reduce((a,b) => a+b, 0), 0),
+    channelSources: recent.reduce((counts, day) => {
+      for (const [source, clicks] of Object.entries(day)) counts[source] = (counts[source] || 0) + clicks;
+      return counts;
+    }, {}),
     lastPriceUpdate: retail.suppliers.danel.lastUpdate,
+    monitor: retail.monitor || null,
+    feed: retail.feed || null,
+    expired: Object.values(retail.products).filter(p => !["sold","unavailable"].includes(p.stock) && stale(retail, p, now)).length,
     settings: retail.settings,
     orders: orders.slice(0, 50).map((item) => ownerOrder(item, retail.products[item.productId])),
     importReports: retail.importReports,

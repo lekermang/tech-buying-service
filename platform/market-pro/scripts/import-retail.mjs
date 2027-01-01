@@ -20,7 +20,7 @@ let report = { files: 0, categories: [], recognized: 0, duplicates: 0, photos: 0
 let applied = { added: 0, updated: 0, total: report.items.length };
 if (!photosOnly) {
   report = await importTelegramHtmlDir(exportDir);
-  state.retail = null;
+  // Keep order history, custom prices and stable product IDs across imports.
   applied = applyRetailImport(state, report.items, { latestAt: report.latestAt, source: "danel", full: true });
   await saveState(dataDir, state);
 }

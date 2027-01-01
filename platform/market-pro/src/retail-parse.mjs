@@ -272,14 +272,16 @@ export function categoryFamily(category) {
 }
 
 export function parsePriceLine(line, { category = "", section = "", photo = "", source = "danel", updatedAt = "" } = {}) {
-  const raw = String(line || "").replace(/\s+/g, " ").trim();
+  const raw = String(line || "").replace(/\s+/g, " ").trim()
+    .replace(/\s*[—–]\s*(?=\d|цен)|\s+-\s*(?=\d|цен)|-\s+(?=цен)/gi, " - ")
+    .replace(/(\d)\s*(?:₽|руб\.?)(?=\s*(?:✅|🚗|$))/ig, "$1");
   if (!raw || /^категория:/i.test(raw) || /актуальное наличие/i.test(raw)) return null;
   if (!/ [-—] |уточняйте/i.test(raw)) return null;
   const money = parseMoney(raw);
   const region = regionFrom(raw);
   const cleaned = raw
-    .replace(/[🇪🇺🇺🇸🇨🇳🇷🇺🇭🇰🇯🇵🇰🇷🇦🇪🇮🇳🇬🇧🇨🇦🇸🇬🇦🇺🇰🇿🇲🇾🇨🇱🇵🇦🇹🇭🇻🇳🇳🇿🇧🇭🇬🇺🇰🇼🇲🇽🇴🇲🇶🇦🇸🇦🇻🇮]/g, " ")
-    .replace(/[✅🚗📸]/g, " ")
+    .replace(/\p{Regional_Indicator}/gu, " ")
+    .replace(/[✅🚗📸]/gu, " ")
     .replace(/https?:\/\/\S+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -322,7 +324,8 @@ export function parsePriceMessage(html, meta = {}) {
   for (const htmlLine of htmlLines) {
     const photo = extractPhotoLinks(htmlLine)[0] || "";
     const line = decodeHtml(htmlLine).replace(/\s+/g, " ").trim();
-    if (!line || /^категория:/i.test(line) || /актуальное наличие/i.test(line) || /^✅|^🚗/.test(line)) continue;
+    if (!line || /^категория:/i.test(line) || /актуальное наличие/i.test(line)) continue;
+    if (/^(✅|🚗)/.test(line) && !/\s+[-—–]|уточняйте/i.test(line)) continue;
     const parsed = parsePriceLine(line, {
       category,
       section,

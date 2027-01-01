@@ -90,15 +90,16 @@ export async function resolveTelegramPhoto(photoSource, photoDir = "") {
     }
   }
   try {
-    const page = await fetch(`https://t.me/appledysonphoto/${id}`, { headers: { "user-agent": "Mozilla/5.0 MARKET-PRO" } });
+    const page = await fetch(`https://t.me/appledysonphoto/${id}`, { signal: AbortSignal.timeout(4500), headers: { "user-agent": "Mozilla/5.0 MARKET-PRO" } });
     if (!page.ok) return null;
     const html = await page.text();
     const image = (html.match(/property="og:image" content="([^"]+)"/) || [])[1] || (html.match(/https:\/\/cdn\d*\.telesco\.pe\/file\/[^"' ]+/) || [])[0];
     if (!image || !/^https:\/\//.test(image)) return null;
-    const file = await fetch(image);
+    const file = await fetch(image, { signal: AbortSignal.timeout(4500) });
     if (!file.ok) return null;
     const buf = Buffer.from(await file.arrayBuffer());
     const type = file.headers.get("content-type") || "image/jpeg";
+    if (!/^image\/(?:png|webp|jpeg|jpg)(?:;|$)/i.test(type)) return null;
     const packed = { buf, type };
     cache.set(id, packed);
     if (cache.size > 400) cache.delete(cache.keys().next().value);

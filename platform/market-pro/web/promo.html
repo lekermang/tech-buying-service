@@ -2,24 +2,54 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Скупка24 MARKET PRO — продать технику или открыть полку</title>
-  <meta name="description" content="Бесплатно выложить телефон или технику. Скупщики и перекупы держат свою полку. Площадка не берёт деньги за товар."/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+  <title>Скупка24 MARKET PRO · Новая техника и биржа б/у</title>
+  <meta name="description" content="Посмотрите цены на новую технику в Калуге. Найдите товар на бирже б/у или бесплатно разместите своё объявление."/>
   <meta property="og:title" content="Скупка24 MARKET PRO"/>
-  <meta property="og:description" content="Продать вещь бесплатно или открыть полку перекупа. Телефон скрыт, пока продавец сам его не откроет."/>
-  <meta property="og:image" content="/assets/hero-vivid.jpg"/>
-  <link rel="stylesheet" href="/app.css?v=0.9.24"/>
+  <meta property="og:description" content="Новая техника и биржа б/у в MAX. Прайсы, поступления и подборки по бюджету."/>
+  <meta property="og:image" content="/assets/cover.jpg"/>
+  <link rel="icon" href="/assets/logo.jpg"/>
+  <link rel="stylesheet" href="/app.css?v=0.9.28"/>
+  <link rel="stylesheet" href="/premium.css?v=0.9.28"/>
 </head>
-<body>
+<body class="market landing">
   <header class="top">
     <div class="wrap top-inner">
-      <div class="brand">
-        <img src="/assets/logo.jpg" alt="СКУПКА24"/>
-        <div><b>Скупка24</b><span>Биржа техники и полки перекупов</span></div>
-      </div>
+      <a class="brand" href="/">
+        <img src="/assets/logo.jpg" alt=""/>
+        <div><b>MARKET PRO</b><span>Скупка24</span></div>
+      </a>
+      <a class="btn" href="https://max.ru/id402810962699_bot">В MAX <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
     </div>
   </header>
-  <main class="wrap" id="promo"></main>
-  <script src="/promo.js?v=0.6.2"></script>
+  <main class="wrap" id="promo">
+    <section class="new-hero">
+      <span>Скупка24 · Калуга</span>
+      <h1>Новая<br>техника</h1>
+      <div><a href="/?startapp=shop">Каталог →</a><a href="/?startapp=prices">Прайс</a></div>
+    </section>
+    <a class="channel-cta" href="https://max.ru/id402810962699_biz" id="channelLink" target="_blank" rel="noopener">
+      <img src="/assets/logo.jpg" width="44" height="44" alt=""/>
+      <span><b>Канал MARKET PRO</b><small>Прайсы, поступления и подборки</small></span><strong><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></strong>
+    </a>
+    <section class="home-board">
+      <div class="section-head"><h2>Биржа б/у</h2><a class="text-btn" href="/?startapp=market">Все лоты →</a></div>
+      <p>Разместите объявление с фото бесплатно. Предложения придут в чат. Вы сами решаете, когда открыть номер телефона.</p>
+      <div class="home-sell"><a href="/?startapp=sellers">Продать технику</a><a href="/?startapp=buyers">Для бизнеса</a></div>
+    </section>
+    <section class="home-board invite">
+      <div><h2>Отправить другу</h2>
+        <p>По ссылке откроется биржа в MAX. При встрече покажите QR-код.</p>
+        <div class="row"><button id="forward" class="btn">Поделиться</button><button id="copy" class="btn ghost">Копировать</button></div>
+        <p id="feedback" aria-live="polite"></p>
+      </div>
+      <div id="qr" aria-label="QR-код биржи" hidden></div>
+    </section>
+    <footer>
+      <p>Цена и наличие новой техники требуют подтверждения. На бирже стороны договариваются напрямую. Площадка не принимает оплату за товар.</p>
+      <nav aria-label="Разделы сайта"><a href="/kaluga">Калуга</a><a href="/for-sellers">Продавцам</a><a href="/for-buyers">Скупщикам</a><a href="/for-shops">Магазинам</a><a href="/for-wholesale">Оптовикам</a><a href="/for-service">Сервисам</a><a href="/legal">Правила</a></nav>
+    </footer>
+  </main>
+  <script src="/promo.js?v=0.9.28"></script>
 </body>
 </html>

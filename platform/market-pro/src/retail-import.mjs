@@ -39,17 +39,16 @@ export function isCompletePriceMessage(html) {
 }
 
 export function importPriceText(text, meta = {}) {
-  const parsed = parsePriceMessage(String(text || "").replace(/\n/g, "<br>"), meta);
+  const chunks = String(text || "").replace(/\r?\n/g, "<br>").split(/<br\s*\/?>\s*(?=Категория:)/i);
+  const groups = chunks.map(chunk => parsePriceMessage(chunk, meta));
+  const items = groups.flatMap(group => group.items);
   return {
-    ok: true,
-    found: parsed.items.length,
-    recognized: parsed.items.length,
-    duplicates: 0,
-    photos: parsed.photos,
-    askPrice: parsed.items.filter((item) => item.askPrice).length,
-    categories: parsed.category ? [parsed.category] : [],
-    items: parsed.items,
-    latestAt: meta.updatedAt || "",
+    ok: true, found: items.length, recognized: items.length,
+    duplicates: items.length - new Set(items.map(productKey)).size,
+    photos: groups.reduce((count,group)=>count+group.photos,0),
+    askPrice: items.filter(item => item.askPrice).length,
+    categories: [...new Set(groups.map(group => group.category).filter(Boolean))],
+    items, latestAt: meta.updatedAt || "",
   };
 }
 
