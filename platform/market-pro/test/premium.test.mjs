@@ -70,6 +70,21 @@ test("MAX запрашивает актуальный HTML при повторн
   });
 });
 
+test("стили и скрипты не расходуют лимит API при повторном входе в MAX", async () => {
+  await withServer(async ({ base }) => {
+    const status = async path => {
+      const response = await fetch(base + path);
+      await response.arrayBuffer();
+      return response.status;
+    };
+    assert.equal(await status("/app.css"), 200);
+    for (let i = 0; i < 180; i++) assert.equal(await status("/api/meta"), 200);
+    assert.equal(await status("/api/meta"), 429);
+    assert.equal(await status("/app.js?v=0.9.31"), 200);
+    assert.equal(await status("/api/meta"), 429);
+  });
+});
+
 test("опубликованная карточка появляется на бирже без телефона продавца", async () => {
   await withServer(async ({ json }) => {
     const empty = await json("/api/exchange");

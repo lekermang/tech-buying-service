@@ -220,7 +220,10 @@ export function createMarketServer({
       if (url.pathname.startsWith("/api/retail/")) res.setHeader("cache-control", "no-store");
       if (req.method === "OPTIONS") return send(res, 204, { ok: true });
       const isAsset = url.pathname.startsWith("/retail-photo/") || url.pathname.startsWith("/assets/");
-      if (req.method === "GET" && !isAsset && limitGet(`get:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много запросов." });
+      // Reopening the mini app fetches several scripts and styles at once.
+      // Give those public files their own quota, keeping the API limit intact.
+      const uiFile = /^\/[a-z][a-z-]*\.(?:css|js)$/.test(url.pathname);
+      if (req.method === "GET" && !isAsset && limitGet(`${uiFile ? "ui" : "get"}:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много запросов." });
       if (req.method === "POST" && limitPost(`post:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много запросов." });
       const pages = {
         "/": "/index.html",
