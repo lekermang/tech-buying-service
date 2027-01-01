@@ -335,8 +335,20 @@ export function tickReminders(state, now = Date.now()) {
   }
 }
 
+// An unknown condition is still shown under "Все". Availability is not a condition.
+function conditionGroup(listing) {
+  if (listing.source === "skupka24-catalog" && String(listing.externalId || "").startsWith("used:")) return "used";
+  const condition = String(listing.condition || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (/^(?:новый|новая|новое|новые|new)(?:,\s*в наличии)?$/.test(condition)) return "new";
+  if (/^(?:б\s*\/?\s*у|used|с пробегом|в употреблении|как нов(?:ый|ая|ое|ые)|хорош(?:ее|ем)?|отличное|идеальное|среднее|есть следы|на запчасти|восстановленное)(?:$|[\s,.;])/u.test(condition)) return "used";
+  return "";
+}
+
 export function searchExchange(state, query, viewer) {
   let listings = searchListings(state, query, viewer);
+  if (query.condition === "used" || query.condition === "new") {
+    listings = listings.filter(item => conditionGroup(item) === query.condition);
+  }
   if (query.intent) listings = listings.filter((item) => (item.intent || "sell") === query.intent);
   if (query.urgent === "1") listings = listings.filter((item) => item.urgent);
   if (query.inStock === "1") listings = listings.filter((item) => item.inStock !== false);

@@ -320,7 +320,7 @@ function marketHome(home = state.home) {
   return `
     ${newHero()}
     <section class="home-board" aria-label="Продать технику или найти свою">
-      <div class="section-head"><h2>Биржа б/у</h2><button class="text-btn" id="guestBuy">Все лоты ${icon("next")}</button></div>
+      <div class="section-head"><h2>Биржа</h2><button class="text-btn" id="guestBuy">Все лоты ${icon("next")}</button></div>
       ${searchBar(true)}
       <div class="home-sell">
         <button id="entrySeller">${icon("add")}Продать технику</button>
@@ -329,7 +329,7 @@ function marketHome(home = state.home) {
     </section>
     ${channelStrip()}
     <section>
-      <div class="section-head"><h2>Категории б/у</h2><button class="text-btn" id="allCats" aria-expanded="false" aria-controls="categories">Все ${icon("next")}</button></div>
+      <div class="section-head"><h2>Категории на бирже</h2><button class="text-btn" id="allCats" aria-expanded="false" aria-controls="categories">Все ${icon("next")}</button></div>
       <div class="categories" id="categories">${CATS.map(([id, title, img]) => `<button data-catgo="${id}"><img loading="lazy" src="${img}" alt=""/><span>${title}</span></button>`).join("")}</div>
     </section>
     <section>
@@ -526,7 +526,7 @@ function addView() {
       <label class="field"><b>Шаг 2. Модель и описание</b><textarea id="lotText" rows="3" placeholder="iPhone 15 Pro Max 256 ГБ, Калуга">${esc(state.draftText)}</textarea></label>
       <label class="field"><b>Шаг 3. Ваша цена, ₽</b><input id="lotPrice" inputmode="numeric" placeholder="35000" value="${esc(state.draftPrice)}"/></label>
       <div class="field"><b>Шаг 4. Состояние</b>
-        ${chipRow(["как новое", "хорошее", "есть следы", "на запчасти"], state.draftCondition, "data-condition")}
+        ${chipRow(["новое", "как новое", "хорошее", "есть следы", "на запчасти"], state.draftCondition, "data-condition")}
       </div>
       <div class="field"><b>Дефекты</b>
         ${chipRow(["дефектов нет", "царапины", "трещина экрана", "не включается"], state.draftDefects, "data-defect")}
@@ -566,8 +566,8 @@ function buyView(exchange) {
       <label class="sort">${icon("sort")}<select id="sort" aria-label="Сортировка">${[["recent","Сначала новые"],["low","Сначала дешевле"],["high","Сначала дороже"]].map(([key,title]) => `<option value="${key}" ${key === state.sort ? "selected" : ""}>${title}</option>`).join("")}</select></label>
     </div>
     ${searchBar()}
-    <div class="sections">
-      ${[["","Все"],["wholesale","Опт"],["urgentBuy","Срочные"]].map(([key,title]) => `<button aria-pressed="${key===state.section}" data-section="${key}">${title}</button>`).join("")}
+    <div class="sections exchange-sections" role="group" aria-label="Разделы биржи">
+      ${[["","Все"],["used","Б/у"],["new","Новые"],["wholesale","Опт"],["urgentBuy","Срочные"]].map(([key,title]) => `<button aria-pressed="${key===state.section}" data-section="${key}">${title}</button>`).join("")}
       <button data-view="auctions">Аукционы</button>
     </div>
     <div class="card" id="filters" ${state.filterOpen ? "" : "hidden"}>
@@ -590,6 +590,12 @@ function buyView(exchange) {
 
 function emptyLotsCard(filtered) {
   const section = state.section;
+  if (!filtered && (section === "used" || section === "new")) {
+    return `<section class="card empty">${icon("tag")}<h2>${section === "used" ? "Объявлений б/у пока нет" : "Новых товаров на бирже пока нет"}</h2>
+      <p class="muted">${section === "used" ? "Разместите свою технику бесплатно или посмотрите все предложения." : "Посмотрите отдельный каталог новой техники."}</p>
+      <div class="choice">${section === "used" ? '<button class="btn" id="entrySeller">Продать технику</button>' : '<button class="btn" data-view="retail">Открыть каталог</button>'}
+      <button class="btn ghost" data-reset>Все объявления</button></div></section>`;
+  }
   if (filtered || section) {
     const title = filtered ? "Ничего не найдено" : section === "wholesale" ? "Оптовых партий пока нет" : "Срочных объявлений пока нет";
     return `<section class="card empty">${icon("search")}<h2>${title}</h2>
@@ -996,7 +1002,8 @@ async function loadExchange() {
   const f = state.filters;
   const path = section === "wholesale" ? "/api/wholesale" : section === "urgentBuy" ? "/api/urgent" : "/api/exchange";
   const params = new URLSearchParams();
-  if (!section) {
+  if (path === "/api/exchange") {
+    if (section === "new" || section === "used") params.set("condition", section);
     for (const key of ["category", "minPrice", "maxPrice", "urgent", "inStock", "intent"]) if (f[key]) params.set(key, f[key]);
   }
   const data = await api(params.size ? `${path}?${params}` : path);
@@ -1838,7 +1845,7 @@ function applyLaunch(payload) {
   if (join === "prices") { state.view = "retail"; state.openPrices = true; }
   if (join === "market") {
     state.entry = "";
-    state.section = "";
+    state.section = payload === "market_used" ? "used" : payload === "market_new" ? "new" : "";
     state.view = "buy";
   }
   if (join === "sellers" || join === "customers" || join === "buyers" || join === "suppliers" || join === "pro") {

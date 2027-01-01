@@ -6,9 +6,27 @@ import test from "node:test";
 import { emptyState, loadState, saveState } from "../src/store.mjs";
 import { confirmDrafts, createDraftFromText, createInvoice, registerUser, reviewInvoice } from "../src/market.mjs";
 import { offerPrice, fileComplaint } from "../src/ops.mjs";
-import { acceptOffer, openListingChat, postChatMessage, sharePhone, visibleListing } from "../src/exchange.mjs";
+import { acceptOffer, openListingChat, postChatMessage, sharePhone, visibleListing, searchExchange } from "../src/exchange.mjs";
 import { createMarketServer } from "../src/server.mjs";
 import { reconcileIncomingPayment } from "../src/bank.mjs";
+
+test("биржа разделяет новые и б/у, не принимает «как новое» и наличие за новый товар", () => {
+  const state = emptyState();
+  const seller = registerUser(state, { accountType: "seller", name: "Иван", city: "Калуга" });
+  const rows = ["новое, в наличии","как новое","новое","Б/у","в наличии","","есть следы","на запчасти","новая батарея","хорошее"];
+  rows.forEach((condition, i) => {
+    state.listings[i] = { id: String(i), title: "Товар", status: "exchange", inStock: true, ownerId: seller.user.id,
+      category: i === 0 ? "apple" : "android", price: 25000+i, condition, createdAt: new Date(i*1000).toISOString(),
+      ...(i === 5 ? { source:"skupka24-catalog", externalId:"used:1" } : {}) };
+  });
+  const ids = query => searchExchange(state,query,null).map(item=>item.id).sort();
+  assert.equal(ids({}).length,rows.length);
+  assert.deepEqual(ids({condition:"new"}),["0","2"]);
+  assert.deepEqual(ids({condition:"used"}),["1","3","5","6","7","9"]);
+  assert.deepEqual(ids({condition:"new",category:"apple"}),["0"]);
+  assert.deepEqual(ids({condition:"used",minPrice:"25008"}),["9"]);
+  assert.equal(searchExchange(state,{condition:"used"},null).every(x=>x.phoneHidden && !x.externalId),true);
+});
 
 test("продавец регистрируется бесплатно, профессионал получает пробный PRO один раз", () => {
   const state = emptyState();

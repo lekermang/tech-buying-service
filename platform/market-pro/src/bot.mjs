@@ -5,14 +5,14 @@ const CHANNEL = "https://max.ru/id402810962699_biz";
 const introduction = [
   "**Скупка24 · MARKET PRO**",
   "Смотрите цены на новую технику и условия получения в Калуге. В прайсе можно выбрать нужные модели.",
-  "На бирже б/у можно бесплатно выставить свою вещь или написать продавцу. Номер телефона скрыт.",
+  "На бирже можно бесплатно выставить свою вещь или написать продавцу. Номер телефона скрыт.",
 ].join("\n\n");
 
 export function marketKeyboard(baseUrl) {
   const app = (text,payload) => ({ type: "open_app", text, web_app: "id402810962699_bot", payload });
   const rows = [
     [app("Новая техника","shop"), app("Прайс","prices")],
-    [app("Биржа б/у","market"), app("Продать","sellers")],
+    [app("Биржа","market"), app("Продать","sellers")],
     [app("Для бизнеса","pro"), { type: "link", text: "Канал MAX", url: CHANNEL }],
     [{ type: "callback", text: "Как разместить", payload: "mp:add" }, { type: "callback", text: "Условия PRO", payload: "mp:pay" }],
   ];
@@ -28,7 +28,7 @@ export async function handleMarketUpdate(state, update, { token, publicBaseUrl }
     const chatId = update.message?.recipient?.chat_id || update.chat_id || update.callback?.user?.user_id;
     const hints = {
       "mp:add": "Отправьте товар одним сообщением, например «Продам iPhone 13 128, 35000».",
-      "mp:buy": "Откройте «Биржа б/у» или командой /market.",
+      "mp:buy": "Откройте «Биржа» или командой /market.",
       "mp:shop": "Витрина открывается в приложении MARKET PRO.",
       "mp:pay": "В разделе PRO можно посмотреть срок, стоимость подписки и условия пробного периода.",
       "menu:home": "В «Новой технике» можно оформить заявку, в разделе «Продать» — предложить свою вещь. Перейдите в чат по товару для обсуждения условий.",

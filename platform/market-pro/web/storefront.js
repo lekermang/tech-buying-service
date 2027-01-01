@@ -8,7 +8,7 @@ function catalogSearch(key, text, label, open) {
 }
 function marketDoors(active) {
   return `<div class="market-doors"><button data-view="retail" aria-pressed="${active==="retail"}">${icon("store")}Новая техника</button>
-    <button data-view="buy" aria-pressed="${active==="buy"}">${icon("buy")}Биржа б/у</button></div>`;
+    <button data-view="buy" aria-pressed="${active==="buy"}">${icon("buy")}Биржа</button></div>`;
 }
 document.addEventListener("click", event => {
   if (event.target.closest(".channel-cta")) {
