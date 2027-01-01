@@ -4,7 +4,7 @@ function fail(code, message) {
 
 function paidNow(user, now = Date.now()) {
   if (!user) return false;
-  if ((user.tariff === "PRO" || user.tariff === "BUSINESS") && (!user.tariffUntil || Date.parse(user.tariffUntil) > now)) return true;
+  if ((["PRO","BUSINESS","PREMIUM"].includes(user.tariff)) && (!user.tariffUntil || Date.parse(user.tariffUntil) > now)) return true;
   return Boolean(user.trialUntil && Date.parse(user.trialUntil) > now);
 }
 
@@ -56,6 +56,8 @@ export function publicSafeListing(state, listing, viewer = null) {
     number: listing.number,
     title: listing.title,
     model: listing.model || "",
+    featured: Boolean(listing.status==="exchange" && listing.promo?.kind==="pin" && Date.parse(listing.promo.until)>Date.now() &&
+      (owner?.tariff==="PREMIUM" || owner?.maxUserId && Number(owner.maxUserId)===Number(state.settings.superOwnerMaxUserId)) && hasPaidAccess(state,owner)),
     category: listing.category || "",
     ...(listing.category==="auto" && listing.motor ? {motor:listing.motor,description:listing.raw||""} : {}),
     storageGb: listing.storageGb || null,

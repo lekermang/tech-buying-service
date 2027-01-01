@@ -136,10 +136,21 @@ test("официальная витрина Скупка24 создаётся б
   assert.equal(Object.hasOwn(listing, "wholesale_price"), false);
 });
 
-test("живой публичный каталог Скупка24 отдаёт реальные остатки", async () => {
+test("импорт публичных остатков Скупка24 без внешних запросов", async (t) => {
+  const items = Array.from({length: 120}, (_, i) => ({
+    id: i+1, brand: "Apple", model: "Кабель Type-C " + i, category: "AirPods",
+    price: 1700+i, wholesale_price: 900, availability: "in_stock",
+  }));
+  const requests = [];
+  t.mock.method(globalThis,"fetch", async url => {
+    requests.push(new URL(url).search);
+    return Response.json(requests.length === 1 ? {items, markup:2000} : {items:[]});
+  });
   const payload = await fetchSkupka24Stock();
   assert.equal(payload.ok, true);
-  assert.equal(payload.items.length >= 100, true);
+  assert.deepEqual(requests,["?availability=in_stock&limit=500","?status=available&limit=200"]);
+  assert.equal(payload.items.length,120);
+  assert.equal(payload.items[0].price,3700);
   assert.equal(payload.items.every((item) => item.price > 0 && item.externalId && !item.wholesale_price), true);
   const state = emptyState();
   const synced = await syncSkupka24(state, async () => payload);

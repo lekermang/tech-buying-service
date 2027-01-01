@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { emptyState, loadState, saveState } from "../src/store.mjs";
-import { attachReceipt, confirmDrafts, createDraftFromText, createInvoice, registerUser, reviewInvoice } from "../src/market.mjs";
+import { settleReferrals, attachReceipt, confirmDrafts, createDraftFromText, createInvoice, registerUser, reviewInvoice } from "../src/market.mjs";
 import { offerPrice, fileComplaint } from "../src/ops.mjs";
 import { acceptOffer, openListingChat, postChatMessage, sharePhone, visibleListing, searchExchange } from "../src/exchange.mjs";
 import { createMarketServer } from "../src/server.mjs";
@@ -79,6 +79,8 @@ test("реферальная скидка уменьшает следующий 
   const invoice = createInvoice(state, invited.user, "PRO");
   assert.ok(attachReceipt(state,invited.user,invoice.invoice.id,"MPREF1234").ok);
   assert.ok(reviewInvoice(state,invoice.invoice.id,"confirm",Date.now()+4*86400000).ok);
+  assert.equal(referrer.user.bonusRub,0);
+  settleReferrals(state,Date.now()+8*86400000);
   assert.equal(referrer.user.bonusRub,100);
   const next = createInvoice(state, referrer.user, "PRO");
   assert.equal(next.invoice.amountRub, 400);

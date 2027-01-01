@@ -24,9 +24,10 @@
     const rows = data.rows.filter(p => Number.isSafeInteger(p.base) && p.base > 0 && Date.parse(p.validUntil) > now
       && (!options.category || p.category === options.category) && (!options.stock || p.stock === options.stock)
       && words.every(w => `${title(p)} ${names.get(p.category) || ""} ${p.storage || ""} ${p.brand || ""} ${p.color || ""} ${p.category}`.toLowerCase().includes(w)));
-    const shop = "https://max.ru/id402810962699_bot?startapp=shop";
+    const shelf=data.basis==="shelf";
+    const shop = shelf ? data.shopUrl : "https://max.ru/id402810962699_bot?startapp=shop";
     const own = data.basis==="manual" || (data.basis==="purchase" && amount!==3000);
-    const header = (own ? "Прайс · Новая техника" : "СКУПКА24  •  MARKET PRO\nНовая техника  /  Калуга")
+    const header = (shelf ? clean(data.brand)+"  •  "+clean(data.city) : own ? "Прайс · Новая техника" : "СКУПКА24  •  MARKET PRO\nНовая техника  /  Калуга")
       + "\n" + (data.latestAt ? "Цены от "+date(data.latestAt) : "Составлено "+date(new Date(now).toISOString()));
     const footer = "Цену и наличие подтвердим перед заказом." + (own ? "" : "\nКаталог в MAX  "+shop)
       + (options.channel ? "\nНовые поступления  "+channel : "");
@@ -39,7 +40,7 @@
       const price = p.base + amount;
       const name = title(p);
       const cat = names.get(p.category) || "Техника";
-      const label = { supplier:"У поставщика", kaluga:"В Калуге", preorder:"Под заказ", expected:"Ожидается" }[p.stock] || "Наличие уточняется";
+      const label = { onShelf:"На витрине", supplier:"У поставщика", kaluga:"В Калуге", preorder:"Под заказ", expected:"Ожидается" }[p.stock] || "Наличие уточняется";
       items.push({name,cat,price,label,stock:p.stock});
       const line = `${name}\n${fmt(price)} ₽  ·  ${label}`;
       if (lines.join("\n").length + line.length + cat.length > 2820) {
@@ -53,7 +54,7 @@
       csv.push([csvCell(cat), csvCell(name), csvCell(label), price, csvCell(date(p.updatedAt))].join(";"));
     }
     if (lines.length) pages.push(lines.join("\n"));
-    return { count: rows.length, items, latestAt:data.latestAt, own, link:options.channel?channel:own?"":shop,
+    return { count: rows.length, items, latestAt:data.latestAt, brand:shelf?clean(data.brand):"", city:shelf?clean(data.city):"", own, link:options.channel?channel:own?"":shop,
       code:options.channel?data.channelCode:own?null:data.shopCode, csv: csv.join("\r\n"), text: [header,...pages,footer].join("\n\n"),
       pages: pages.map((s,i) => header + (pages.length>1 ? `\nЧасть ${i+1} из ${pages.length}` : "") + "\n\n"+s+"\n\n"+footer),
       expires: rows.reduce((time,p)=>Math.min(time,Date.parse(p.validUntil)),Infinity) };
@@ -149,7 +150,7 @@
     const manual = data.basis === "manual";
     const sheet = document.createElement("dialog");
     sheet.className="price-sheet";
-    sheet.setAttribute("aria-label","Прайс новой техники");
+    sheet.setAttribute("aria-label",data.basis==="shelf"?"Прайс моей витрины":"Прайс новой техники");
     sheet.innerHTML=`<div class="price-top"><h2>Прайс</h2>${owner||manual?`<button data-action="manual">Свой прайс</button>`:""}<button data-action="close" aria-label="Закрыть">×</button></div>
       <div class="sheet-body">
         <p class="price-note" id="basis"></p>
@@ -175,12 +176,16 @@
       <div class="price-bottom"><small id="pnote" role="status"></small><div class="price-files"><button data-action="copy">Копировать</button><button data-action="send">Поделиться</button></div></div>`;
     const find = id => sheet.querySelector("#"+id);
     const action = id => sheet.querySelector('[data-action="'+id+'"]');
-    find("basis").textContent = owner ? "От закупки · Только для владельца." : manual ? "От введённых вами цен." : "Цены как в каталоге. В PDF войдёт вся подборка.";
+    find("basis").textContent = data.basis==="shelf" ? data.brand+" · цены вашей витрины." : owner ? "От закупки · Только для владельца." : manual ? "От введённых вами цен." : "Цены как в каталоге. В PDF войдёт вся подборка.";
     if (initial.applied?.length) find("basis").textContent += " Фильтры каталога · "+initial.applied.join(" · ");
     try {
       action("file").hidden = !navigator.share || !navigator.canShare?.({files:[new File(["1"],"price.txt",{type:"text/plain"})]});
     } catch { action("file").hidden = true; }
     const present = new Set(data.rows.map(row=>row.category));
+    if(data.basis==="shelf"){
+      find("pstock").replaceChildren(new Option("На витрине",""));
+      find("pquery").placeholder="Найти по названию";
+    }
     if (initial.category) {
       present.add(initial.category);
       if (!data.categories.some(c=>c.id===initial.category)) find("pcat").add(new Option(initial.category,initial.category));
@@ -189,7 +194,7 @@
     if (present.has(initial.category)) find("pcat").value=initial.category;
     find("pquery").value = initial.q || "";
     find("pstock").value = initial.stock || "";
-    find("pchannel").checked=initial.channel ?? !(manual||owner);
+    find("pchannel").checked=initial.channel ?? !(manual||owner||data.basis==="shelf");
     let amount = (owner || manual) ? 3000 : 0, page=0, result;
     let mode=globalThis.PriceCards ? "card":"text", rendered=0, prepared=null, parts=[];
     const filename = () => "Market-Pro-"+new Date(Date.now()+10800000).toISOString().slice(0,10);

@@ -328,14 +328,18 @@ export function refreshListing(state, user, listingId) {
 }
 
 export function offerPrice(state, user, listingId, price) {
+  if(user?.status!=="active")return fail("auth","Войдите в активный профиль.");
   const listing = state.listings[listingId];
+  if(listing && listing.status!=="exchange")return fail("closed","Товар недоступен.");
+  const a=state.auctions?.[listing?.auctionId];
+  if(a?.status==="open" && Date.parse(a.endsAt)>Date.now())return fail("auction","Примите участие в торгах.");
   if (!listing) return fail("not_found", "Лот не найден.");
   if (listing.ownerId === user.id) return fail("own", "Нельзя предлагать цену на свой товар.");
   if (user.accountType === "seller") return fail("pro_required", "Предложения оставляют скупщики и перекупщики.");
   const tariff = tariffOf(state, user);
   if (tariff.code === "FREE" && !tariff.trial) return fail("pro_required", "Профессиональные предложения открываются на PRO. Просмотр карточки остаётся бесплатным.");
   const amount = Number(price);
-  if (!amount) return fail("price", "Укажите цену.");
+  if (!Number.isSafeInteger(amount)||amount<100||amount>(listing.motor?999999999:50000000)) return fail("price", "Укажите цену.");
   listing.offers = listing.offers || [];
   const offer = { id: makeId("off"), userId: user.id, price: amount, createdAt: nowIso() };
   listing.offers.push(offer);

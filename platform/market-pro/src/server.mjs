@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicUser, validateMaxInitData, verifyMaxContact } from "./auth.mjs";
+import { setWatch, listWatches, priceTimeline, setBuyoutAlerts, estimates, estimate, clock, overview, postIdeas, highlights, shelfExport } from "./club.mjs";
 import { billView, membership, ownerPayments, changeTransfer, plans, cancelBill } from "./subscriptions.mjs";
 import { motorFeed, privateDesk } from "./motors.mjs";
 import { readListingPrice } from "./parser.mjs";
@@ -43,7 +44,7 @@ import {
   reserveListing,
   reviewTransfer,
   isSuperOwner,
-  searchListings,
+  searchListings, settleReferrals,
   sessionUser,
   shopPublic,
   listPublicShops,
@@ -94,7 +95,7 @@ import {
   addMarketingLead,
   answerExchange,
   backupState,
-  bidAuction,
+  bidAuction, tickAuctions,
   closeAuction,
   createAuction,
   dailyReport,
@@ -185,7 +186,10 @@ export function createMarketServer({
       expirePriority(state);
       tickReminders(state);
       tickPriceDrops(state);
+      settleReferrals(state);
+      tickAuctions(state);
       const result = await fn(state);
+      clock(state);
       expirePriority(state);
       tickReminders(state);
       tickPriceDrops(state);
@@ -287,7 +291,7 @@ export function createMarketServer({
             retailUpdatedAt: state.retail?.suppliers?.danel?.lastUpdate || null,
           };
         });
-        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.34", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
+        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.35", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
       }
       if (req.method === "GET" && url.pathname === "/api/meta") {
         return send(res, 200, { ok: true, roles: ROLES, categories: CATEGORIES, botLink: "https://max.ru/id402810962699_bot", miniAppConnected: Boolean(publicBaseUrl), requireMaxAuth });
@@ -420,6 +424,19 @@ export function createMarketServer({
         const result = await withState((state) => {
           const user = sessionUser(state, bearer(req));
           if (body.reprice) return applyReprice(state, user, body.brand, body.deltaRub);
+          if(body.quick===true) {
+            const ids=body.draftIds;
+            const d=Array.isArray(ids) && ids.length===1 && state.drafts[ids[0]];
+            if(!d || !user || d.ownerId!==user.id || !d.photos?.length || d.status!=="draft" || !Number.isSafeInteger(d.price) || d.price<100 || d.price>49999999)
+              return {ok:false,message:"Проверьте одно объявление с фото и стартовой ценой."};
+            if(user.accountType!=="seller" && tariffOf(state,user).code==="FREE")
+              return {ok:false,message:"Для выкупа с витрины нужен PRO."};
+            const published=confirmDrafts(state,user,ids,{priorityBuyout:false});
+            if(!published.ok)return published;
+            const opened=createAuction(state,user,{listingId:published.listings[0].id,quick:true});
+            if(!opened.ok)throw Error("auction_not_created");
+            return {...published,auction:opened.auction};
+          }
           return confirmDrafts(state, user, body.draftIds || [], { priorityBuyout: body.priorityBuyout !== false });
         });
         return send(res, result.ok ? 200 : 400, result);
@@ -457,7 +474,7 @@ export function createMarketServer({
         return send(res, 200, result);
       }
       if (req.method === "GET" && url.pathname === "/api/home") {
-        const result = await withState((state) => homeBoard(state, sessionUser(state, bearer(req))));
+        const result = await withState((state) => ({...homeBoard(state, sessionUser(state, bearer(req))),liveAuctions:Object.values(state.auctions||{}).filter(a=>a.status==="open" && Date.parse(a.endsAt)>Date.now()).length}));
         return send(res, 200, result);
       }
       if (req.method === "POST" && url.pathname === "/api/channel-click") {
@@ -499,7 +516,8 @@ export function createMarketServer({
             .map((other) => publicRetailProduct(retail, other))
             .filter(Boolean)
             .slice(0, 40);
-          return { ok: true, item: pub, variants };
+          const me=sessionUser(state,bearer(req));
+          return { ok:true, item:pub, variants, history:priceTimeline(retail,pub), watch:me?.catalogWatches?.[pub.id]||null };
         });
         return send(res, result.ok ? 200 : 404, result);
       }
@@ -569,13 +587,41 @@ export function createMarketServer({
       }
       if (req.method === "POST" && url.pathname === "/api/reserve") {
         const body = await readBody(req);
-        const result = await withState((state) => reserveListing(state, sessionUser(state, bearer(req)), body.listingId));
+        const result = await withState(state=>{
+          const user=sessionUser(state,bearer(req));
+          const r=reserveListing(state,user,body.listingId);
+          return r.ok?{...r,listing:visibleListing(state,r.listing,user)}:r;
+        });
         return send(res, result.ok ? 200 : 400, result);
       }
       if (req.method === "POST" && url.pathname === "/api/deal") {
         const body = await readBody(req);
         const result = await withState((state) => advanceDeal(state, sessionUser(state, bearer(req)), body.dealId, body.action));
         return send(res, result.ok ? 200 : 400, result);
+      }
+      if (req.method==="GET" && url.pathname==="/api/highlights")
+        return send(res,200,await readRetail(state=>highlights(state)));
+      if (["GET","POST"].includes(req.method) && url.pathname.startsWith("/api/club/")) {
+        const route=url.pathname.slice("/api/club/".length);
+        const post=req.method==="POST";
+        const body=post ? await readBody(req) : null;
+        const result=await withState(state=>{
+          const token=bearer(req),user=sessionUser(state,token);
+          if(!user || user.status!=="active")return {ok:false,code:"auth",message:"Войдите в активный профиль MAX."};
+          const manage=canReview(state,token,user);
+          if(route==="watches")return post ? setWatch(state,user,body) : listWatches(state,user);
+          if(route==="alerts" && post)return setBuyoutAlerts(state,user,body);
+          if(route==="estimates")return post ? estimate(state,user,body,manage) : estimates(state,user);
+          if(route==="shelf" && !post)return shelfExport(state,user);
+          if(!manage)return {ok:false,code:"forbidden",message:"Нужен подтверждённый профиль владельца."};
+          if(route==="desk" && !post)return {ok:true,summary:overview(state),requests:estimates(state,user,true).items,posts:postIdeas(state),feed:!!feedUrl};
+          if(route==="report" && post && typeof body.enabled==="boolean"){
+            state.settings.ownerDigest=body.enabled;
+            return {ok:true};
+          }
+          return {ok:false,code:"missing",message:"Раздел недоступен."};
+        });
+        return send(res,result.ok?200:result.code==="auth"?401:result.code==="forbidden"?403:400,result);
       }
       if (req.method === "GET" && url.pathname === "/api/plans") {
         return send(res,200,await readRetail(state=>({ok:true,trialDays:state.settings.trialDays,offers:plans(state.settings)})));
@@ -819,9 +865,10 @@ export function createMarketServer({
         const result = await withState((state) => {
           const example = exampleById(listingId);
           if (example) return { ok: true, listing: { ...example, phone: "", phoneHidden: true, contactsHidden: true, professionalLocked: true, example: true }, matches: [] };
-          const listing = state.listings[listingId];
-          if (!listing) return { ok: false, code: "not_found" };
+          const listing = state.listings[listingId] || (/^\d{1,12}$/.test(listingId) && Object.values(state.listings).find(l=>String(l.number)===listingId));
           const user = sessionUser(state, bearer(req));
+          if (!listing || !listing.id || (!["exchange","reserved"].includes(listing.status) && listing.ownerId!==user?.id && !canReview(state,bearer(req),user))) return { ok: false, code: "not_found" };
+          if (listing.ownerId!==user?.id) listing.views=(Number(listing.views)||0)+1;
           return { ok: true, listing: visibleListing(state, listing, user), matches: user && listing.ownerId === user.id ? matchingBuyers(state, listing) : [] };
         });
         return send(res, result.ok ? 200 : 404, result);
@@ -915,7 +962,7 @@ export function createMarketServer({
         return send(res, result.ok ? 200 : 400, result);
       }
       if (req.method === "GET" && url.pathname === "/api/auctions") {
-        const result = await withState((state) => listAuctions(state));
+        const result = await withState((state) => listAuctions(state,sessionUser(state,bearer(req))));
         return send(res, 200, result);
       }
       if (req.method === "POST" && url.pathname === "/api/auction") {

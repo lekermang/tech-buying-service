@@ -111,6 +111,7 @@ function retailItemView() {
       <h1>${esc(name)}</h1><div class="price">${esc(retailPrice(item))}</div>
       <p class="location">${icon("pin")}${esc(item.stale ? "Наличие проверяется" : item.stockLabel)}</p>
       <div class="row"><button class="btn" data-retailorder="${esc(item.id)}">${item.askPrice?"Уточнить цену":"Заказать"}</button><button class="btn ghost" data-compare="${esc(item.id)}">${state.retail.compare.includes(item.id)?"В сравнении":"Сравнить"}</button></div>
+      ${Club.tracker(item,state.retailItem)}
       <dl>${[["Память",item.storage],["SIM",item.sim],["Цвет",item.color],["Регион",item.region],["Цена обновлена",MarketPrices.date(item.updatedAt)]].filter(([,v])=>v).map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
       <p class="muted">${esc(item.fulfillment)} Стоимость и срок подтвердит магазин.</p>
     </article>

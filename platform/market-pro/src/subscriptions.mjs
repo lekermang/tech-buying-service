@@ -47,7 +47,7 @@ export function plans(settings, user = null, now = Date.now()) {
   const { promo, proDays, tariffs } = settings;
   const offers = [];
   if (!positive(proDays) || proDays > 3660) return offers;
-  for (const code of ["PRO","BUSINESS"]) {
+  for (const code of ["PRO","BUSINESS","PREMIUM"]) {
     const tariff = tariffs[code];
     if (!tariff || !positive(tariff.priceRub)) continue;
     const sale = code === "PRO" && promo?.active && positive(promo.priceRub) && (!promo.until || Date.parse(promo.until) > now);
@@ -122,7 +122,7 @@ export function ownerPayments(state, now = Date.now()) {
   return {
     ok:true, transfer:transferConfig(state.settings), ownerLinked:Boolean(state.settings.superOwnerMaxUserId),
     members:people.filter(p=>p.maxUserId && !p.official).length,
-    active:people.filter(p=>!p.official && ["PRO","BUSINESS"].includes(p.tariff) && (!p.tariffUntil || Date.parse(p.tariffUntil)>now)).length,
+    active:people.filter(p=>!p.official && ["PRO","BUSINESS","PREMIUM"].includes(p.tariff) && (!p.tariffUntil || Date.parse(p.tariffUntil)>now)).length,
     revenue:paid.filter(b=>Date.parse(b.paidAt)>now-30*DAY).reduce((v,b)=>v+b.amountRub,0),
     waiting:pending.filter(b=>b.status==="receipt_uploaded").map(row),
     open:pending.filter(b=>b.status!=="receipt_uploaded").map(row),

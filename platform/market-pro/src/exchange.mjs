@@ -1,7 +1,7 @@
 import { blockedMessage } from "./motors.mjs";
 import { audit } from "./store.mjs";
 import { makeId, nowIso } from "./ids.mjs";
-import { isSuperOwner, publicListing, searchListings, tariffOf } from "./market.mjs";
+import { openDeal, isSuperOwner, publicListing, searchListings, tariffOf } from "./market.mjs";
 import { canSeeProfessionalTools, guardProfessionalAction } from "./access.mjs";
 import { COMMUNITIES, notify } from "./ops.mjs";
 
@@ -25,9 +25,10 @@ export function isProfessional(user) {
 }
 
 export function hasProAccess(state, user, now = Date.now()) {
+  if(isSuperOwner(state,user))return true;
   if (!isProfessional(user)) return false;
   const tariff = tariffOf(state, user, now);
-  return tariff.code === "PRO" || tariff.code === "BUSINESS" || Boolean(tariff.trial);
+  return tariff.code === "PRO" || tariff.code === "BUSINESS" || tariff.code === "PREMIUM" || Boolean(tariff.trial);
 }
 
 export function profileConfirmed(user) {
@@ -129,6 +130,9 @@ export function referralStats(state, user) {
     clicks,
     registrations: recs.length,
     paid: recs.filter((item) => item.status === "paid_waiting_refund" || item.status === "rewarded").length,
+    rewarded: recs.filter(item=>item.rewardGranted).length,
+    days: recs.reduce((sum,item)=>sum+(item.days||0),0),
+    waiting: recs.filter(item=>item.status==="paid_waiting_refund").length,
     discounts: recs.filter((item) => item.rewardGranted).length * (state.settings.referralBonusRub || 100),
     bonusRub: user.bonusRub || 0,
   };
@@ -161,6 +165,7 @@ export function postChatMessage(state, user, chatId, text) {
   if (!user || user.status==="banned_temp") return fail("auth","Требуется активный профиль.");
   const chat = (state.chats || {})[chatId];
   if (!chat) return fail("not_found", "Чат не найден.");
+  if (!user || user.status!=="active") return fail("auth","Войдите в активный профиль.");
   if (user.id !== chat.sellerId && user.id !== chat.buyerId) return fail("forbidden", "Нет доступа к чату.");
   if (user.status === "banned" || user.status === "muted") return fail("banned", "Сообщения ограничены.");
   const body = String(text || "").trim();
@@ -202,16 +207,29 @@ export function sharePhone(state, user, listingId, buyerId) {
 
 export function acceptOffer(state, user, listingId, offerId) {
   const listing = state.listings[listingId];
-  if (!listing || listing.ownerId !== user.id) return fail("not_found", "Объявление не найдено.");
+  if (!listing || user?.status!=="active" || listing.ownerId !== user.id) return fail("not_found", "Объявление не найдено.");
+  if(listing.status!=="exchange" || listing.inStock===false)return fail("closed","Товар уже недоступен.");
   const offer = (listing.offers || []).find((item) => item.id === offerId);
   if (!offer) return fail("offer", "Предложение не найдено.");
+  const buyer=state.users[offer.userId];
+  if (buyer?.status!=="active" || !hasProAccess(state,buyer) || buyer.id===user.id) return fail("buyer","Покупатель сейчас недоступен.");
+  const a=state.auctions?.[listing.auctionId];
+  if(offer.auctionId && offer.auctionId!==listing.auctionId)return fail("old","Это предложение из прошлых торгов.");
+  if(a && a.status==="open" && !offer.auctionId && Date.parse(a.endsAt)>Date.now()) return fail("auction","Сначала завершите торги.");
+  if(a && ["open","ended"].includes(a.status)) {
+    a.status="chosen"; a.winnerId=offer.userId;a.endsAt=nowIso();
+  }
   listing.acceptedOfferId = offer.id;
   listing.status = "reserved";
   listing.reservedBy = offer.userId;
   listing.priceAgreed = offer.price;
+  listing.reservedUntil=nowIso(Date.now()+1800000);
+  const deal=openDeal(state,buyer,listing,Date.now());
+  const chat=openListingChat(state,buyer,listingId);
+  if(chat.ok)deal.chatId=chat.chat.id;
   notify(state, offer.userId, "offer_accepted", `Продавец выбрал ваше предложение ${offer.price} ₽ за ${listing.title}`, { listingId });
   audit(state, user.id, "accept_offer", { listingId, offerId, price: offer.price });
-  return { ok: true, listing: visibleListing(state, listing, user), offer };
+  return { ok: true, listing: visibleListing(state, listing, user), offer, dealId:deal.id, chatId:deal.chatId };
 }
 
 export function requestBuyers(state, user, listingId, buyerIds, consent) {
@@ -336,7 +354,7 @@ export function searchExchange(state, query, viewer) {
   if (query.urgent === "1") listings = listings.filter((item) => item.urgent);
   if (query.inStock === "1") listings = listings.filter((item) => item.inStock !== false);
   if (query.region) listings = listings.filter((item) => item.region === query.region);
-  return listings.map((item) => visibleListing(state, item, viewer));
+  return listings.map((item) => visibleListing(state, item, viewer)).sort((a,b)=>Number(b.featured)-Number(a.featured));
 }
 
 export function assistDraft(text, extras = {}) {

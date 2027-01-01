@@ -1,0 +1,96 @@
+/* Compact touch targets, warm metal accents and high contrast in both MAX themes. */
+.market{--brass:#815517;--honey:#fff0d5;--grad:linear-gradient(112deg,#ffedc5,#f4c679);--night:#18191c;--action:#785016;--tint:#fff2da;--bg:#f5f4f1}
+html[data-theme=dark] .market{--brass:#ffdb97;--honey:#403321;--action:#ffdb97;--tint:#403321;--bg:#101113;--card:#1c1e22;--subtle:#292b30}
+.market #app{gap:13px}
+.market .top{box-shadow:0 1px 0 #84725514}
+.market .brand b{letter-spacing:-.04em}
+.market .nav button[data-view=add] span,.market .home-sell button:first-child,.market #app .btn:not(.ghost,.danger,.red){
+  background:var(--night);color:#fff2d6;box-shadow:none;border:0}
+html[data-theme=dark] .market .nav button[data-view=add] span,html[data-theme=dark] .market .home-sell button:first-child,
+html[data-theme=dark] .market #app .btn:not(.ghost,.danger,.red),.market #app .club-head .btn:not(.ghost){
+  color:#221a0e;background:var(--grad)}
+.market .home-sell button+button{background:var(--subtle);color:var(--ink)}
+.market .nav button[aria-current]{color:var(--brass)}
+.market .top .btn.ghost.music-btn.on{background:#007aff;color:#fff}
+.market .new-hero{padding-block:16px}
+.market .new-hero h1{margin:8px 0 16px}
+.market .club-contacts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.market .club-contacts :is(a,button){display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;font-size:14px;letter-spacing:-.01em;font-weight:600;background:var(--card);border-radius:16px;text-decoration:none;color:var(--ink)}
+.market .club-contacts svg{color:var(--brass);width:19px}
+.market .club-doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.market .club-doors button{
+ display:grid;justify-items:start;gap:3px;padding:13px 10px 12px 13px;color:var(--ink);background:var(--card);
+ border-radius:18px;text-align:left;box-shadow:0 2px 6px #100f0a06;line-height:1.15}
+.market .club-doors .icon{color:var(--brass);width:24px;height:24px;stroke-width:1.65;margin-bottom:5px}
+.market .club-doors b{font-size:clamp(13px,3.55vw,16px);letter-spacing:-.03em}
+.market .club-doors small{font-size:clamp(11px,3vw,13px);color:var(--quiet)}
+.market .club-head{position:relative;overflow:hidden;padding:22px;border-radius:24px;background:radial-gradient(ellipse at 115% 0,#654d30 0,#282522 40%,transparent 68%),#15161a;color:#fff;isolation:isolate}
+.market .club-head>span{display:block;color:var(--gold);margin-bottom:13px}
+.market .club-head>span svg{width:32px;height:32px;stroke-width:1.5}
+.market .club-head h1{margin:0;color:white;letter-spacing:-.035em;font-size:clamp(25px,6.6vw,34px);line-height:1.14}
+.market .club-head p{margin:9px 0 0;color:#e3e1dc;font-size:15px;max-width:48ch;line-height:1.45}
+.market .club-head .club-line{margin-top:16px}
+.market .club-head strong{font-size:32px;color:var(--gold)}
+.market .club-head .btn.ghost{color:var(--gold);background:#ffffff18}
+.market .club-pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.market .club-pairs>*{min-width:0}
+.market .club-pairs .btn{font-size:14px;min-height:52px;padding:8px;line-height:1.24}
+.market .club-pairs svg{width:19px;height:19px}
+.market .club-box,.market .club-box[open],.market .club-sale,.market .club-track[open]{display:flex;flex-direction:column;gap:12px}
+.market details.club-box:not([open]){display:block}
+.market .club-sale{margin:10px 0 14px;gap:5px}
+.market .club-box{overflow-wrap:anywhere}
+.market .club-box img{display:block;width:100%;max-height:380px;object-fit:contain;border-radius:16px}
+.market :is(.club-box,.club-sale,.club-track,.club-bid,.club-reward) :is(.field,p,h3,h2){margin:0;line-height:1.4}
+.market :is(.club-box,.club-sale,.club-track,.club-bid) :is(input:not([type=checkbox]),select,textarea){
+ box-sizing:border-box;min-width:0;width:100%;padding:12px 13px;min-height:47px;font-size:16px;
+ background:var(--subtle);border:1px solid var(--line);border-radius:14px;color:var(--ink)}
+.market .club-box input[type=file]{font-size:13px;overflow:hidden}
+.market .club-box input::file-selector-button{color:var(--ink);background:var(--card);border-radius:9px;border:none;padding:9px;margin-right:6px}
+.market #app :is(.club-box,.club-profile,.club-sale,.club-track,.club-line,.club-split,.club-bid) .btn.ghost{color:var(--ink);background:var(--subtle);border:1px solid var(--line)}
+.market #app .club-profile .btn.ghost{background:var(--card);border:0}
+.market .club-profile .icon{color:var(--brass)}
+.market .club-line,.market .club-split,.market .club-row{display:flex;align-items:center;gap:8px;min-width:0}
+.market .club-split,.market .club-row{justify-content:space-between}
+.market .club-split .btn{font-size:14px;padding:9px 12px;min-height:44px}
+.market .club-split h2{margin:0;font-size:19px}
+.market .club-line{flex-wrap:wrap}
+.market .club-line>*{flex:1 1 auto}
+.market .club-check{display:flex;align-items:center;gap:11px;min-height:44px;font-size:15px;line-height:1.32}
+.market .club-check input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--brass)}
+.market .club-bid,.market .club-answer,.market .club-reward,.market .club-stat{
+ display:grid;gap:8px;padding:14px;border-radius:16px;background:var(--subtle);font-size:15px}
+.market .club-stat b,.market .club-bid strong{font-size:22px;letter-spacing:-.03em}
+.market .club-reward,.market .club-answer{background:var(--honey)}
+.market .club-reward progress{width:100%;accent-color:var(--brass)}
+.market .club-bid time{font-weight:680;letter-spacing:.03em;color:var(--brass);font-variant-numeric:tabular-nums}
+.market .club-bid .club-line input{flex:1 1 98px;width:0;background:var(--card)}
+.market .club-bid .btn{font-size:14px;padding:10px 12px}
+.market .lot .club-bid{margin-top:12px}
+.market :is(.club-box,.club-track,.club-pick,.club-bid) summary{cursor:pointer;line-height:1.32;font-weight:600;min-height:44px;padding:12px 0;color:var(--action)}
+.market .club-box details[open]>*+*{margin-top:10px}
+.market .club-track,.market .club-pick{border-top:1px solid var(--line);margin:14px 0}
+.market .club-track summary{display:flex;gap:8px;align-items:center;margin-top:3px}
+.market .club-track summary::after{content:"＋";margin-left:auto}
+.market .club-track[open] summary::after{content:"−"}
+.market .club-row{width:100%;padding:12px 0;border-bottom:1px solid var(--line);text-align:left;color:var(--ink);font-size:15px}
+.market .club-row b{white-space:nowrap}
+.market .club-row small{display:block;color:var(--quiet);margin-top:6px}
+.market .club-post{white-space:pre-wrap;user-select:text;font-size:15px}
+.market .club-bars>div{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:9px;margin:6px 0;font-size:14px;font-variant-numeric:tabular-nums}
+.market .club-bars meter{width:100%}
+.market .club-bars meter::-webkit-meter-optimum-value{background:#c49046}
+.market .offer{flex-wrap:wrap;align-items:center}
+@media(max-width:360px){
+ .market .club-doors button{padding:10px 5px 10px 8px;border-radius:15px}
+ .market .club-doors{gap:6px}
+ .market .club-doors small{font-size:10.5px}
+ .market .club-pairs .btn{font-size:13px;gap:5px}
+ .market .club-head{padding:17px}
+ .market .club-bid .club-line input{flex-basis:100%}
+}
+@media(min-width:730px){
+ .market .club-doors{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .market .new-hero{padding-block:28px}
+ .market .club-profile{grid-template-columns:repeat(4,minmax(0,1fr))}
+}

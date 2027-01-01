@@ -15,7 +15,7 @@
     const admin=me.user.platformRole==="SUPER_OWNER";
     if (admin) return `<section class="sub-hero"><small>Управление площадкой</small><h2>Кабинет владельца</h2>
       <p>${me.manage ? "Переводов на проверке · "+(me.waiting||0) : "Откройте приложение заново через MAX для проверки входа."}</p>
-      ${me.manage?'<button data-view="payments">Платежи →</button>':""}<a href="/owner">Управление</a></section>`;
+      ${me.manage?'<button data-view="payments">Платежи →</button>':""}${me.manage?'<button data-view="desk">Сводка и заявки →</button>':""}<a href="/owner">Управление</a></section>`;
     const free=privateUser || m.plan==="FREE";
     return `<section class="sub-hero"><small>${privateUser?"Личный профиль":"Бизнес-профиль"}</small>
       <h2>${privateUser?"Бесплатный доступ":free?"Базовый доступ":m.trial?"Пробный PRO":m.plan}</h2>
@@ -64,6 +64,7 @@
       ${m.last?.status==="rejected"?`<p class="sub-warn">Счёт ${clean(m.last.number)} не подтверждён. ${clean(m.last.reviewNote)} Если вы переводили деньги, не платите повторно.</p>`:""}
       ${m.last?.status==="expired" ? '<p class="sub-warn">Срок счёта истёк. Если уже оплатили, обратитесь в поддержку до повторной оплаты.</p>':""}
       ${active&&!m.until?"":plans.map(p=>`<div class="sub-plan"><div class="sub-line"><b>${p.code}</b><strong>${money(p.amountRub)}</strong></div>
+        <p>${p.code==="PREMIUM"?"Фирменный прайс с QR витрины, выделение лота и статистика по товарам.":p.code==="BUSINESS"?"Увеличенный лимит для магазинов и оптовых поставщиков.":"Ставки на выкуп, чат, торг и массовая загрузка."}</p>
         <small>${days(p.days)} · до ${p.listings} объявлений${p.discountRub?" · скидка "+money(p.discountRub):""}</small>
         <button class="sub-button" data-sub="create" data-plan="${p.code}">${active?"Продлить":"Получить счёт"} · ${money(p.amountRub)}</button></div>`).join("")}
         <p>Разовый перевод. Владелец включает доступ после проверки поступления. Автосписаний нет.</p></div>`)

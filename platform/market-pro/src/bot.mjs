@@ -13,8 +13,9 @@ export function marketKeyboard(baseUrl) {
   const rows = [
     [app("Новая техника","shop"), app("Прайс","prices")],
     [app("Биржа","market"), app("Продать","sellers")],
-    [app("Авто и запчасти","auto"),app("Вопрос владельцу","ask")],
-    [{type:"link",text:"Чат MARKET PRO",url:"https://max.ru/join/cLt5iEemYriST-4Nlqfsjr-vz2z8mVgGGm9n720K9tg"}],
+    [app("Быстрый выкуп","auctions"),app("Следить за ценой","watches")],
+    [app("Авто и запчасти","auto"),app("Оценить золото","gold")],
+    [app("Вопрос владельцу","ask"),{type:"link",text:"Чат MARKET PRO",url:"https://max.ru/join/cLt5iEemYriST-4Nlqfsjr-vz2z8mVgGGm9n720K9tg"}],
     [app("Мой кабинет","profile"),app("Подписка","subscribe")],
     [app("Для бизнеса","pro"), { type: "link", text: "Канал MAX", url: CHANNEL }],
     [{ type: "callback", text: "Как разместить", payload: "mp:add" }, { type: "callback", text: "Условия PRO", payload: "mp:pay" }],
@@ -44,7 +45,7 @@ export async function handleMarketUpdate(state, update, { token, publicBaseUrl }
   }
   if (type === "bot_started") {
     const payload = String(update.payload || "");
-    if (["auto","autosell","ask","shop","prices","pro","sellers","buyers","suppliers","customers","profile","subscribe"].includes(payload) || payload.startsWith("ref_") || payload.startsWith("market") || payload.startsWith("mp_")) {
+    if (["autosell","ask","desk","shop","prices","pro","sellers","buyers","suppliers","customers","profile","subscribe","auto","gold","auctions","watches","hot"].includes(payload) || payload.startsWith("ref_") || payload.startsWith("market") || payload.startsWith("mp_")) {
       const chatId = update.chat_id;
       await sendMaxMessage(
         token,
@@ -61,8 +62,19 @@ export async function handleMarketUpdate(state, update, { token, publicBaseUrl }
   const chatId = msg?.recipient?.chat_id || update.chat_id;
   const group = ["chat","channel","group"].includes(String(msg.recipient?.chat_type || "").toLowerCase());
   if (!text || sender.is_bot || (group && !text.startsWith("/"))) return { handled: false };
-  if(!group && /^(?:\/?auto|авто|запчасти|\/?ask|вопрос владельцу)$/iu.test(text)){
-    await sendMaxMessage(token,chatId,"Выберите раздел. Объявления размещайте на бирже, а личный вопрос отправьте владельцу.",marketKeyboard(publicBaseUrl));
+  const features={
+    auctions:["Быстрый выкуп","Разместите товар с фото и стартовой ценой. Собирайте ставки пять минут. Решение о продаже остаётся за вами."],
+    ask:["Вопрос владельцу","Напишите владельцу в личном кабинете. Обращение не появится в общем чате."],
+    auto:["Авто и детали","Ищите по марке, модели и артикулу или разместите своё объявление."],
+    gold:["Оценка украшений","Создайте закрытую заявку и получите предварительную оценку. Фото не публикуются на бирже."],
+    watches:["Уведомления","В карточке новой техники задайте желаемую цену или подпишитесь на появление в наличии."],
+    hot:["Подборка","Снижения цен и срочные предложения на бирже."],
+  };
+  const cmd=text.toLowerCase().replace(/^\//,"");
+  const section=({выкуп:"auctions",торги:"auctions",авто:"auto",запчасти:"auto","вопрос владельцу":"ask",золото:"gold",уведомления:"watches",выгодное:"hot"})[cmd]||cmd;
+  if(Object.hasOwn(features,section)){
+    const [label,body]=features[section];
+    await sendMaxMessage(token,chatId,body,[[{type:"open_app",text:label,web_app:"id402810962699_bot",payload:section}]]);
     return {handled:true};
   }
   if (/^(?:\/(?:prices?|price_list|прайс|shop|new)|прайс|новая техника)$/iu.test(text)) {

@@ -128,11 +128,12 @@ export function developmentReport(state, now = Date.now()) {
     tariffs: {
       pro: state.settings?.tariffs?.PRO?.priceRub || 500,
       business: state.settings?.tariffs?.BUSINESS?.priceRub || 1490,
+      premium: state.settings?.tariffs?.PREMIUM?.priceRub || 2990,
       trialDays: state.settings?.trialDays || 7,
     },
     activePro: users.filter((user) => {
       const tariff = tariffOf(state, user, now);
-      return user.accountType !== "seller" && (tariff.code === "PRO" || tariff.code === "BUSINESS" || tariff.trial);
+      return user.accountType !== "seller" && (tariff.code === "PRO" || ["BUSINESS","PREMIUM"].includes(tariff.code) || tariff.trial);
     }).length,
   };
 }

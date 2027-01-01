@@ -3,6 +3,7 @@
 (() => {
   const shop = "https://max.ru/id402810962699_bot?startapp=shop";
   const channel = "https://max.ru/id402810962699_biz";
+  const approvedLink=link=>[shop,channel].includes(link)||/^https:\/\/max\.ru\/id402810962699_bot\?startapp=shelf_[a-z0-9_-]{1,41}$/i.test(link);
   const cover = new Image();
   cover.src = "/assets/cover.jpg";
   const ready = cover.decode().catch(()=>{});
@@ -68,9 +69,9 @@
     }
     const pad=48;
     const headline=rows[0].cat;
-    write(data.own?"КАТАЛОГ  /  ТЕХНИКА":"СКУПКА24    /    MARKET PRO",pad,pdf?39:54,pdf?21:25,700,gold,610);
+    write(data.brand|| (data.own?"КАТАЛОГ  /  ТЕХНИКА":"СКУПКА24    /    MARKET PRO"),pad,pdf?39:54,pdf?21:25,700,gold,610);
     title(headline,pad,pdf?95:140,pdf?720:615,pdf?40:51,"#fff");
-    write((data.own?"":"Калуга   ·   ")+"Цены от "+MarketPrices.date(data.latestAt),pad,header-35,pdf?22:25,500,"#e1e4eb",630);
+    write((data.brand?(data.city?data.city+"   ·   ":""):data.own?"":"Калуга   ·   ")+"Цены от "+MarketPrices.date(data.latestAt),pad,header-35,pdf?22:25,500,"#e1e4eb",630);
     box(0,header-5,W,5,0,"#efc378");
     const start=header+(pdf?52:65);
     const foot=H-(pdf?149:188);
@@ -107,10 +108,10 @@
       c.restore();
     }
     box(0,foot,W,H-foot,0,"#14171e");
-    const hasCode=Array.isArray(data.code) && [shop,channel].includes(data.link);
+    const hasCode=Array.isArray(data.code) && approvedLink(data.link);
     const dim=hasCode?data.code.length+8:0,scale=pdf?3:4;
     const side=dim*scale;
-    const linkText=data.link===channel?"Канал в MAX":data.link===shop?"Каталог в MAX":"Новая техника";
+    const linkText=data.link===channel?"Канал в MAX":data.link===shop?"Каталог в MAX":data.brand?"Витрина в MAX":"Новая техника";
     write(linkText,pad,foot+(pdf?37:44),pdf?27:33,700,gold,660);
     write("Цену и наличие подтвердим перед заказом.",pad,foot+(pdf?74:94),pdf?22:27,500,"#f2f4f8",824);
     write(`${index+1}  /  ${pages.length}`,pad,foot+(pdf?113:142),pdf?20:24,600,"#b7bfcc",190);
@@ -145,7 +146,7 @@
       draw(canvas,data,pages,i,true);
       const blob=await jpg(canvas,.87);
       const id=3+i*3;
-      const link=[shop,channel].includes(data.link)?`/Annots [<< /Type /Annot /Subtype /Link /Rect [0 0 595 82] /Border [0 0 0] /A << /S /URI /URI (${data.link}) >> >>]`:"";
+      const link=approvedLink(data.link)?`/Annots [<< /Type /Annot /Subtype /Link /Rect [0 0 595 82] /Border [0 0 0] /A << /S /URI /URI (${data.link}) >> >>]`:"";
       obj(id,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im ${id+1} 0 R >> >> /Contents ${id+2} 0 R ${link} >>`);
       offsets[id+1]=size;
       push(`${id+1} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${blob.size} >>\nstream\n`);

@@ -96,7 +96,8 @@
       limit=20;paint();
     }
     el.addEventListener("input",changed);
-    el.addEventListener("change",changed);
+    // Blur fires change before the tap on a result. Rebuilding the list here would remove its button.
+    el.addEventListener("change",event=>{if(event.target.tagName==="SELECT")changed(event)});
     el.addEventListener("click",ev=>{
       const b=ev.target.closest("button");if(!b)return;
       if(b===toggle){expand(extra.hidden);return}

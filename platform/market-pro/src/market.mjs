@@ -31,7 +31,7 @@ function addMs(isoOrNow, ms) {
 export function tariffOf(state, user, now = Date.now()) {
   if (!user) return state.settings.tariffs.FREE;
   if (isSuperOwner(state, user)) return { ...state.settings.tariffs.BUSINESS, owner: true };
-  if (user.tariff === "PRO" || user.tariff === "BUSINESS") {
+  if (["PRO","BUSINESS","PREMIUM"].includes(user.tariff)) {
     if (!user.tariffUntil || Date.parse(user.tariffUntil) > now) return state.settings.tariffs[user.tariff];
   }
   if (user.trialUntil && Date.parse(user.trialUntil) > now) return { ...state.settings.tariffs.PRO, trial: true };
@@ -463,10 +463,11 @@ export function createDraftsFromTable(state, user, text, source = "csv", rowsOve
 
 export function confirmDrafts(state, user, draftIds, { priorityBuyout = true } = {}, now = Date.now()) {
   if (!user) return fail("auth", "Нужна регистрация.");
+  if(user.status!=="active")return fail("limited","Публикации ограничены.");
   const published = [];
   for (const id of draftIds) {
     const draft = state.drafts[id];
-    if (!draft || draft.ownerId !== user.id) continue;
+    if (!draft || draft.ownerId !== user.id || draft.status!=="draft") continue;
     if (draft.category==="auto" && (!draft.motor || !draft.photos?.length)) return fail("motor","Откройте раздел «Авто» и заполните карточку.");
     if (draft.missing?.length) return fail("incomplete", `Не хватает данных: ${draft.missing.join(", ")}. Характеристики не додумываются.`);
     if (user.accountType === "seller" && !String(draft.condition || "").trim()) {
@@ -533,6 +534,7 @@ export function confirmDrafts(state, user, draftIds, { priorityBuyout = true } =
       notifyShopFollowers(state, listing);
     }
   }
+  if(!published.length)return fail("draft","Обновите черновик. Возможно, он уже опубликован.");
   expirePriority(state, now);
   audit(state, user.id, "publish", { count: published.length, priorityBuyout });
   return { ok: true, listings: published };
@@ -549,9 +551,13 @@ export function expirePriority(state, now = Date.now()) {
       moved.push(listing.id);
     }
     if (listing.status === "reserved" && listing.reservedUntil && Date.parse(listing.reservedUntil) <= now) {
+      if(Object.values(state.deals).some(d=>d.listingId===listing.id && ["agreed","shipped","paid_direct","waiting_peer","dispute"].includes(d.status)))continue;
       listing.status = "exchange";
       listing.reservedBy = null;
       listing.reservedUntil = null;
+      listing.acceptedOfferId=null;
+      listing.priceAgreed=null;
+      for(const d of Object.values(state.deals)) if(d.listingId===listing.id&&d.status==="reserved")d.status="expired";
     }
   }
   state.ownerQueue = state.ownerQueue.filter((item) => item.type !== "buyout" || (state.listings[item.listingId] && state.listings[item.listingId].status === "priority"));
@@ -603,7 +609,8 @@ export function interestingForOwner(state, listing) {
 
 export function searchListings(state, query = {}, viewer = null) {
   expirePriority(state);
-  const q = String(query.q || "").toLowerCase();
+  const q = String(query.q || "").trim().toLowerCase();
+  const part = q.replace(/[^а-яa-z0-9]/gi,"");
   const tariff = tariffOf(state, viewer);
   return Object.values(state.listings)
     .filter((listing) => listing.status === "exchange" || listing.status === "reserved")
@@ -611,7 +618,8 @@ export function searchListings(state, query = {}, viewer = null) {
     .filter((listing) => (query.category ? listing.category === query.category : true))
     .filter((listing) => (query.minPrice ? listing.price >= Number(query.minPrice) : true))
     .filter((listing) => (query.maxPrice ? listing.price <= Number(query.maxPrice) : true))
-    .filter((listing) => (q ? `${listing.title} ${listing.model} ${listing.city}`.toLowerCase().includes(q) : true))
+    .filter(l => !q || `${l.title} ${l.model} ${l.city} ${l.motor?.make || ""} ${l.motor?.year || ""}`.toLowerCase().includes(q) ||
+      (part.length>=3 && l.motor?.article?.replace(/[^а-яa-z0-9]/gi,"").toLowerCase().includes(part)))
     .filter((listing) => (listing.wholesale && tariff.code === "FREE" && !tariff.trial ? listing.status === "exchange" : true))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
@@ -621,10 +629,18 @@ export function publicListing(state, listing, viewer = null) {
 }
 
 export function reserveListing(state, user, listingId, now = Date.now()) {
+  if (!user || user.status!=="active") return fail("auth","Войдите для бронирования.");
   expirePriority(state, now);
   const listing = state.listings[listingId];
   if (!listing) return fail("not_found", "Лот не найден.");
   if (listing.ownerId === user.id) return fail("own", "Нельзя бронировать свой товар.");
+  if (!["exchange","priority","reserved"].includes(listing.status)||listing.inStock===false) return fail("closed","Товар недоступен.");
+  const auction = state.auctions?.[listing.auctionId];
+  if (auction?.status==="open" && Date.parse(auction.endsAt)>now) return fail("auction","Пока идут торги, предложите ставку.");
+  if (listing.status==="reserved" && listing.reservedBy===user.id) {
+    const deal=Object.values(state.deals).find(d=>d.listingId===listingId&&d.buyerId===user.id&&d.status==="reserved");
+    if (deal) return {ok:true,listing,deal};
+  }
   const listingOwner = state.users[listing.ownerId];
   const professionalListing = listingOwner && listingOwner.accountType !== "seller" && listingOwner.role !== "private" && listingOwner.role !== "customer";
   if (professionalListing) {
@@ -648,7 +664,7 @@ export function reserveListing(state, user, listingId, now = Date.now()) {
   return { ok: true, listing, deal };
 }
 
-function openDeal(state, buyer, listing, now) {
+export function openDeal(state, buyer, listing, now) {
   state.seq.deal += 1;
   const deal = {
     id: makeId("deal"),
@@ -656,7 +672,7 @@ function openDeal(state, buyer, listing, now) {
     listingId: listing.id,
     buyerId: buyer.id,
     sellerId: listing.ownerId,
-    price: listing.price,
+    price: listing.priceAgreed || listing.price,
     status: "reserved",
     buyerDone: false,
     sellerDone: false,
@@ -669,7 +685,8 @@ function openDeal(state, buyer, listing, now) {
 
 export function advanceDeal(state, user, dealId, action, now = Date.now(), extra = {}) {
   const deal = state.deals[dealId];
-  if (!deal) return fail("not_found", "Сделка не найдена.");
+  if (!deal || deal.status==="expired") return fail("not_found", "Сделка не найдена или бронь истекла.");
+  if (!user) return fail("auth","Войдите в профиль.");
   if (user.id !== deal.buyerId && user.id !== deal.sellerId) return fail("forbidden", "Нет доступа к сделке.");
   const listing = state.listings[deal.listingId];
   if (action === "agree") {
@@ -740,7 +757,7 @@ export function createInvoice(state, user, tariffCode = "PRO", now = Date.now())
     if (open.tariff !== tariffCode) return fail("open","У вас уже есть другой счёт. Проверьте его в профиле.");
     return {ok:true,invoice:open,bank:open.status==="pending" ? destination(state,open) : undefined,reused:true};
   }
-  if (["PRO","BUSINESS"].includes(user.tariff) && (!user.tariffUntil || Date.parse(user.tariffUntil)>now)) {
+  if (["PRO","BUSINESS","PREMIUM"].includes(user.tariff) && (!user.tariffUntil || Date.parse(user.tariffUntil)>now)) {
     if (!user.tariffUntil) return fail("unlimited","Доступ уже открыт без ограничения срока.");
     if (user.tariff!==tariffCode) return fail("active","До конца действующего тарифа можно продлить его без потери дней.");
   }
@@ -837,8 +854,8 @@ export function reviewInvoice(state, invoiceId, action, now=Date.now(), checked=
 
 function grantReferralIfDue(state, user, now) {
   const rec = state.referrals[user.id];
-  if (!rec || rec.rewardGranted) return;
-  if (Date.parse(user.createdAt) + state.settings.refundDays * 86400000 > now && state.settings.refundDays > 0) {
+  if (!rec || rec.rewardGranted || rec.status==="paid_waiting_refund") return;
+  if (state.settings.refundDays > 0) {
     rec.status = "paid_waiting_refund";
     rec.paidAt = nowIso(now);
     return;
@@ -851,7 +868,7 @@ export function settleReferrals(state, now = Date.now()) {
     if (rec.rewardGranted) continue;
     if (rec.status !== "paid_waiting_refund" && rec.status !== "registered") continue;
     const user = state.users[rec.userId];
-    if (!user || (user.tariff !== "PRO" && user.tariff !== "BUSINESS")) continue;
+    if (!user || (!["PRO","BUSINESS","PREMIUM"].includes(user.tariff))) continue;
     const paidAt = rec.paidAt ? Date.parse(rec.paidAt) : 0;
     if (!paidAt) continue;
     if (paidAt + state.settings.refundDays * 86400000 > now) continue;
@@ -867,33 +884,29 @@ function finalizeReferral(state, rec, now) {
   rec.status = "rewarded";
   rec.rewardedAt = nowIso(now);
   const paidInvites = Object.values(state.referrals).filter((item) => item.referrerId === referrer.id && item.rewardGranted).length;
-  referrer.referralDayRewards = referrer.referralDayRewards || { one: false, five: false };
-  const addDays = (days) => {
-    const base = referrer.tariffUntil && Date.parse(referrer.tariffUntil) > now ? Date.parse(referrer.tariffUntil) : now;
-    referrer.tariff = referrer.tariff === "BUSINESS" ? "BUSINESS" : "PRO";
-    referrer.tariffUntil = new Date(base + days * 86400000).toISOString();
-  };
-  if (paidInvites >= 1 && !referrer.referralDayRewards.one) {
-    addDays(Number(state.settings.referralDaysOne || 7));
-    referrer.referralDayRewards.one = true;
+  const days = Number(state.settings.referralDaysOne || 7) + (paidInvites % 5 === 0 ? Number(state.settings.referralDaysFive || 30) : 0);
+  rec.days=days;
+  // Existing lifetime access must never be replaced with a time-limited plan.
+  const paid=["PRO","BUSINESS","PREMIUM"].includes(referrer.tariff);
+  if (!paid || referrer.tariffUntil) {
+    const base=Math.max(now,Date.parse(referrer.tariffUntil)||0,Date.parse(referrer.trialUntil)||0);
+    if (!paid || Date.parse(referrer.tariffUntil)<=now) referrer.tariff="PRO";
+    referrer.tariffUntil=nowIso(base+days*DAY);
   }
-  if (paidInvites >= 5 && !referrer.referralDayRewards.five) {
-    addDays(Number(state.settings.referralDaysFive || 30));
-    referrer.referralDayRewards.five = true;
-  }
+  notify(state,referrer.id,"referral",`Партнёр оплатил доступ. Бонус за приглашение — ${days} дн. и ${state.settings.referralBonusRub} ₽ для следующего счёта.`);
   audit(state, "system", "referral_reward", { referrerId: referrer.id, userId: rec.userId, bonusRub: state.settings.referralBonusRub, paidInvites });
 }
 
 export function invitePack(state, user, publicBaseUrl) {
   const bot = state.settings.botLink;
-  const start = `${bot}?start=ref_${user.referralCode}`;
+  const start = `${bot}?startapp=ref_${user.referralCode}`;
   const web = publicBaseUrl ? `${publicBaseUrl.replace(/\/$/, "")}/#/join?ref=${user.referralCode}` : "";
   const seller = user.accountType === "seller";
   const text = seller
     ? [
         "Продайте технику бесплатно на Скупка24 MARKET PRO.",
         "Выкладываете карточку, скупщики предлагают цену. Телефон скрыт, пока вы сами его не откроете.",
-        `Открыть: ${bot}?startapp=sellers`,
+        `Открыть: ${start}`,
       ].join("\n")
     : [
         "Откройте свою полку на Скупка24 MARKET PRO.",
@@ -963,7 +976,7 @@ export function ownerDashboard(state, now = Date.now()) {
   return {
     users: users.length,
     freeSellers: users.filter((u) => u.accountType === "seller").length,
-    activePro: users.filter((u) => u.accountType !== "seller" && (u.tariff === "PRO" || u.tariff === "BUSINESS") && (!u.tariffUntil || Date.parse(u.tariffUntil) > now)).length,
+    activePro: users.filter((u) => u.accountType !== "seller" && ["PRO","BUSINESS","PREMIUM"].includes(u.tariff) && (!u.tariffUntil || Date.parse(u.tariffUntil) > now)).length,
     trialPro: users.filter((u) => tariffNow(u).trial).length,
     expiredPro: users.filter((u) => u.tariffUntil && Date.parse(u.tariffUntil) <= now).length,
     listings: listings.length,
@@ -1018,7 +1031,7 @@ export function updateSettings(state, patch) {
   if ((patch.proDays!=null && !numberOk(patch.proDays,1,3660)) ||
     (patch.trialDays!=null && !numberOk(patch.trialDays,0,366)) ||
     (patch.promo?.active && !numberOk(patch.promo.priceRub)) ||
-    Object.entries(patch.tariffs||{}).some(([code,t])=>!["PRO","BUSINESS"].includes(code) || t?.code!==code || !numberOk(t.priceRub)))
+    Object.entries(patch.tariffs||{}).some(([code,t])=>!["PRO","BUSINESS","PREMIUM"].includes(code) || t?.code!==code || !numberOk(t.priceRub)))
     return fail("settings","Проверьте цену и срок подписки. Укажите целые значения.");
   const next = { ...state.settings, ...patch };
   if (patch.tariffs) next.tariffs = { ...state.settings.tariffs, ...patch.tariffs };

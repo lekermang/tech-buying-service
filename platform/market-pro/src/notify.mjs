@@ -27,6 +27,7 @@ export function queueMaxNotice(state, userId, text, extra = {}) {
     maxUserId: target,
     chatId: user?.maxChatId || null,
     text: String(text).slice(0, 1200),
+    payload: extra.productId ? "item_"+extra.productId : extra.listingId ? "lot_"+extra.listingId : "",
     type: extra.type || "",
     status: "queued",
     createdAt: nowIso(),
@@ -79,8 +80,9 @@ export async function flushMaxOutbox(state, token, publicBaseUrl = "") {
     : undefined;
   for (const item of state.maxOutbox || []) {
     if (item.status !== "queued") continue;
-    const buttons = ["invoice","receipt","renew"].includes(item.type)
-      ? [[{type:"open_app",text:"Личный кабинет",web_app:"id402810962699_bot",payload:"profile"}]] : defaultButtons;
+    const payload=item.payload || (["owner_digest","estimate_request"].includes(item.type)?"desk":
+      ["invoice","receipt","renew","referral"].includes(item.type)?"profile":item.type==="estimate"?"gold":"");
+    const buttons= payload ? [[{type:"open_app",text:item.payload?"Открыть товар":"Личный кабинет",web_app:"id402810962699_bot",payload}]] : defaultButtons;
     const result = item.maxUserId
       ? await sendMaxToUser(token, item.maxUserId, item.text, buttons)
       : await sendMaxMessage(token, item.chatId, item.text, buttons);

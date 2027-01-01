@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS = {
   tariffs: {
     FREE: { code: "FREE", title: "FREE", priceRub: 0, listings: 8, bulk: false, ai: false, showcase: true },
     PRO: { code: "PRO", title: "PRO", priceRub: 500, listings: 200, bulk: true, ai: true, showcase: true },
+    PREMIUM: { code: "PREMIUM", title: "PREMIUM", priceRub: 2990, listings: 2000, bulk: true, ai: true, showcase: true },
     BUSINESS: { code: "BUSINESS", title: "BUSINESS", priceRub: 1490, listings: 2000, bulk: true, ai: true, showcase: true },
   },
   bank: {
@@ -155,7 +156,7 @@ function hydrateState(parsed) {
   return {
     ...emptyState(),
     ...parsed,
-    settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+    settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}), tariffs: { ...DEFAULT_SETTINGS.tariffs, ...parsed.settings?.tariffs } },
     knowledge: parsed.knowledge?.length ? parsed.knowledge : defaultKnowledge(),
     notifications: parsed.notifications || [],
     maxOutbox: parsed.maxOutbox || [],
