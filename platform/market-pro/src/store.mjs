@@ -49,7 +49,7 @@ export function defaultKnowledge() {
   return [
     { id: "kb_reg", q: "Как зарегистрироваться?", a: "Укажите имя, город и роль. Система создаст профиль и витрину, пробный PRO включается автоматически." },
     { id: "kb_lot", q: "Как быстро выложить товар?", a: "Отправьте одно сообщение: модель, память, АКБ и цену. Проверьте черновик и подтвердите публикацию." },
-    { id: "kb_pay", q: "Как оплатить PRO?", a: "Выставьте счёт на 500 ₽, переведите по реквизитам с назначением платежа и загрузите подтверждение. Подписка включится только после проверки владельцем." },
+    { id: "kb_pay", q: "Как оплатить PRO?", a: "Откройте «Профиль» → «Подписка». Создайте счёт, сверьте сумму и получателя. После перевода укажите номер операции. Владелец проверит поступление." },
     { id: "kb_buyout", q: "Что такое приоритетный выкуп?", a: "После согласия продавца лот 5 минут виден Скупка24. Если владелец не ответил, товар сам выходит на общую биржу." },
     { id: "kb_deal", q: "Кто принимает оплату за товар?", a: "На первом этапе покупатель и продавец рассчитываются напрямую. Площадка не хранит деньги участников." },
   ];
@@ -133,12 +133,17 @@ async function iamToken() {
   return cachedIam.token;
 }
 
-async function s3Request(method, key, body) {
+// Multiple serverless instances can serve requests concurrently. A stale snapshot
+// must never undo a confirmed subscription or consume the same transfer twice.
+const snapshots = new WeakMap();
+
+async function s3Request(method, key, body, conditions={}) {
   const token = await iamToken();
   const response = await fetch(`https://storage.yandexcloud.net/${s3Bucket()}/${key}`, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
+      ...conditions,
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body,
@@ -194,7 +199,11 @@ export async function loadState(dataDir) {
       return state;
     }
     if (!response.ok) throw new Error(`s3_get_${response.status}`);
-    return hydrateState(JSON.parse(await response.text()));
+    const state = hydrateState(JSON.parse(await response.text()));
+    const etag=response.headers.get("etag");
+    if (!etag) throw new Error("Missing storage version");
+    snapshots.set(state,{etag,raw:JSON.stringify(state,null,2)});
+    return state;
   }
   await fs.mkdir(dataDir, { recursive: true });
   const file = runtimeFile(dataDir);
@@ -214,8 +223,12 @@ export async function loadState(dataDir) {
 export async function saveState(dataDir, state) {
   const raw = JSON.stringify(state, null, 2);
   if (s3Bucket()) {
-    const response = await s3Request("PUT", s3Key(), raw);
+    const before = snapshots.get(state);
+    if (before?.raw === raw) return;
+    const response = await s3Request("PUT",s3Key(),raw,before ? {"If-Match":before.etag} : {"If-None-Match":"*"});
+    if (response.status===409 || response.status===412) throw new Error("state_conflict");
     if (!response.ok) throw new Error(`s3_put_${response.status}`);
+    snapshots.set(state,{etag:response.headers.get("etag"),raw});
     return;
   }
   await fs.mkdir(dataDir, { recursive: true });

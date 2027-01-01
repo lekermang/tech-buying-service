@@ -13,6 +13,7 @@ export function marketKeyboard(baseUrl) {
   const rows = [
     [app("Новая техника","shop"), app("Прайс","prices")],
     [app("Биржа","market"), app("Продать","sellers")],
+    [app("Мой кабинет","profile"),app("Подписка","subscribe")],
     [app("Для бизнеса","pro"), { type: "link", text: "Канал MAX", url: CHANNEL }],
     [{ type: "callback", text: "Как разместить", payload: "mp:add" }, { type: "callback", text: "Условия PRO", payload: "mp:pay" }],
   ];
@@ -30,7 +31,7 @@ export async function handleMarketUpdate(state, update, { token, publicBaseUrl }
       "mp:add": "Отправьте товар одним сообщением, например «Продам iPhone 13 128, 35000».",
       "mp:buy": "Откройте «Биржа» или командой /market.",
       "mp:shop": "Витрина открывается в приложении MARKET PRO.",
-      "mp:pay": "В разделе PRO можно посмотреть срок, стоимость подписки и условия пробного периода.",
+      "mp:pay": "Просмотр бесплатный. В «Подписке» выберите тариф и получите счёт. Переведите точную сумму и укажите номер операции в приложении. После сверки владелец откроет доступ. Автосписаний нет.",
       "menu:home": "В «Новой технике» можно оформить заявку, в разделе «Продать» — предложить свою вещь. Перейдите в чат по товару для обсуждения условий.",
     };
     if (Object.hasOwn(hints,payload) && chatId) {
@@ -41,7 +42,7 @@ export async function handleMarketUpdate(state, update, { token, publicBaseUrl }
   }
   if (type === "bot_started") {
     const payload = String(update.payload || "");
-    if (["shop","prices","pro","sellers","buyers","suppliers","customers"].includes(payload) || payload.startsWith("ref_") || payload.startsWith("market") || payload.startsWith("mp_")) {
+    if (["shop","prices","pro","sellers","buyers","suppliers","customers","profile","subscribe"].includes(payload) || payload.startsWith("ref_") || payload.startsWith("market") || payload.startsWith("mp_")) {
       const chatId = update.chat_id;
       await sendMaxMessage(
         token,
@@ -60,7 +61,7 @@ export async function handleMarketUpdate(state, update, { token, publicBaseUrl }
   if (!text || sender.is_bot || (group && !text.startsWith("/"))) return { handled: false };
   if (/^(?:\/(?:prices?|price_list|прайс|shop|new)|прайс|новая техника)$/iu.test(text)) {
     await sendMaxMessage(token, chatId,
-      "**Новая техника · Калуга**\n\nНажмите «Прайс», чтобы выбрать модели и наценку. В каталоге можно уточнить наличие и оставить заявку без предоплаты.",
+      "**Новая техника · Калуга**\n\nВ «Прайсе» выберите модели и поделитесь подборкой с ценами в виде открытки или PDF. В каталоге можно уточнить наличие и оставить заявку без предоплаты.",
       marketKeyboard(publicBaseUrl));
     return { handled: true };
   }
@@ -74,6 +75,10 @@ export async function handleMarketUpdate(state, update, { token, publicBaseUrl }
   }
   // Casual discussions and prices in a group must not open a personal sales draft.
   if (group) return { handled:false };
+  if (/^(?:\/(?:profile|subscribe|pay)|подписка|личный кабинет|оплата)$/iu.test(text)) {
+    await sendMaxMessage(token,chatId,"Товары можно смотреть бесплатно. В личном кабинете доступен срок подписки, счёт и статус перевода. Номер операции указывайте только внутри приложения.",marketKeyboard(publicBaseUrl));
+    return {handled:true};
+  }
   const looksLikeTrade = /продам|продаю|куплю|акб|\d{4,6}/i.test(text);
   if (!looksLikeTrade) return { handled: false };
   let user = Object.values(state.users).find((u) => u.maxUserId === Number(sender.user_id));

@@ -177,3 +177,49 @@ html[data-theme=dark] .price-sheet #manualError{color:#ffb19b}
 .desk .price-panel p{overflow-wrap:anywhere}
 .desk .price-panel .owner-top{justify-content:space-between}
 .desk .price-panel .owner-top strong{font-size:17px;border-radius:12px;padding:7px 10px;background:var(--subtle)}
+
+/* Access and payment review, shared by MAX and the owner console. */
+.sub-hero,.sub-card{border-radius:22px;padding:18px;background:var(--card);color:var(--ink);min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.sub-hero{background:radial-gradient(ellipse at 115% -12%,#795523 0%,transparent 56%),linear-gradient(120deg,#0f1014,#1e222b);color:white;box-shadow:0 6px 12px #0e162312}
+.sub-hero small{color:var(--gold);text-transform:uppercase;letter-spacing:1.3px;font-size:11px;font-weight:700}
+.sub-hero h2,.market .sub-hero h2{color:white;font-size:26px;margin:6px 0;letter-spacing:-.7px}
+.sub-hero p,.market .sub-hero p{color:#e1e4eb;line-height:1.42;margin:6px 0 14px;font-size:14px}
+.sub-hero :is(button,a){display:inline-flex;align-items:center;text-decoration:none;background:linear-gradient(108deg,#ffedc5,#f4c679);font-size:15px;min-height:46px;color:#221c0d;padding:8px 15px;border-radius:14px;border:0;font-weight:660;margin:5px 6px 0 0}
+.sub-hero a{background:#ffffff18;color:white}
+.desk .sub-card{margin:14px 0}
+.sub-card h3,.sub-card h2,.sub-line h2{font-size:20px;letter-spacing:-.5px;margin:0}
+.sub-card p,.market .sub-card p,.sub-card small{display:block;color:var(--quiet);font-size:14px;line-height:1.45;margin:6px 0}
+.sub-card p:empty{display:none}
+.sub-card .field{font-size:14px;margin:14px 0 6px}
+.sub-card .field :is(input,select){background:var(--subtle);box-shadow:none;border:0;border-radius:14px;color:var(--ink);width:100%;font-size:16px;padding:12px;min-height:46px}
+.sub-sum{font-weight:760;font-size:35px;letter-spacing:-1px;margin-top:8px}
+.sub-button,.sub-link,.sub-card a,.sub-line a{background:none;color:var(--action);border:none;cursor:pointer;font-size:15px;line-height:1.24;font-weight:640;min-height:44px;padding:10px 0;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.sub-button{width:100%;border-radius:15px;background:#0666d6;color:white;font-size:16px;min-height:49px;margin:8px 0;padding-inline:12px}
+.sub-card button:disabled{opacity:.55}
+.sub-line,.sub-detail{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sub-detail,.sub-history,.sub-plan,.sub-review{border-top:1px solid var(--line);padding-block:12px}
+.sub-detail span{min-width:0;max-width:100%}
+.sub-detail b{font-size:17px;font-variant-numeric:tabular-nums;user-select:text}
+.sub-detail small{font-size:12px;margin:0 0 3px}
+.sub-detail button{font-size:13px;background:var(--tint);padding-inline:10px;border-radius:13px}
+.sub-card summary,.price-sheet summary{cursor:pointer;min-height:44px;padding-block:12px;font-size:15px;font-weight:600;color:var(--action)}
+.sub-card .sub-warn,.sub-card [data-feedback]:not(:empty){border-radius:13px;padding:12px;background:#fff0d6;color:#633f00}
+.sub-plan strong,.sub-review strong{font-size:19px}
+.sub-stats{display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:5px;padding:7px 0}
+.sub-stats span{display:grid;align-content:space-between;gap:5px;background:var(--subtle);border-radius:14px;font-size:12px;font-weight:550;padding:10px 7px;color:var(--quiet)}
+.sub-stats b{color:var(--ink);font-size:18px}
+.sub-check{display:flex;align-items:center;gap:10px;font-size:14px;min-height:46px;cursor:pointer}
+.sub-check input{flex:0 0 22px;width:22px;height:22px;accent-color:#096de3}
+.sub-tag{color:var(--action);background:var(--tint);font-size:12px;border-radius:12px;padding:6px 11px;font-weight:670}
+.sub-paid{color:#086149;background:#d9f9e8}
+.sub-rejected,.sub-need_info{color:#8f3308;background:#ffead8}
+.price-type{display:flex;background:var(--subtle);border-radius:15px;padding:3px;gap:3px}
+.price-type button{flex:1}
+.price-type [aria-pressed=true],.desk .price-type [aria-pressed=true]{background:#222630;color:#fff;box-shadow:0 2px 6px #0001}
+.price-sheet #pvisual{width:100%;height:auto;max-width:400px;align-self:center;border-radius:14px;box-shadow:0 3px 12px #10141c16}
+.price-sheet .sheet-body{gap:9px}
+.price-sheet .price-info{min-height:28px}
+.price-bottom [data-action=send],.desk .price-bottom [data-action=send]{background:#096de3;color:#fff}
+.price-sheet .price-files button{padding-inline:4px}
+.price-sheet #pguard{order:0}
+@media(max-width:365px){.sub-hero,.sub-card{padding:14px}.sub-line h2{font-size:18px}.sub-line .sub-link{font-size:13px}.sub-tag{padding-inline:8px}.sub-stats b{font-size:16px}.price-sheet .price-bottom button{font-size:14px}}

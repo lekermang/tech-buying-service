@@ -60,6 +60,7 @@ export function queueOwnerNotice(state, text, extra = {}) {
 export function notifyOwner(state, type, text, extra = {}) {
   const queued = queueOwnerNotice(state, text, { type, ...extra });
   const ownerMax = Number(state.settings?.superOwnerMaxUserId || 0);
+  if (!ownerMax) return queued;
   const owner = Object.values(state.users || {}).find((user) => Number(user.maxUserId) === ownerMax);
   if (owner) {
     state.notifications = state.notifications || [];
@@ -73,11 +74,13 @@ export async function flushMaxOutbox(state, token, publicBaseUrl = "") {
   if (!token) return { ok: false, sent: 0, failed: 0 };
   let sent = 0;
   let failed = 0;
-  const buttons = publicBaseUrl
+  const defaultButtons = publicBaseUrl
     ? [[{ type: "link", text: "Открыть MARKET PRO", url: publicBaseUrl }]]
     : undefined;
   for (const item of state.maxOutbox || []) {
     if (item.status !== "queued") continue;
+    const buttons = ["invoice","receipt","renew"].includes(item.type)
+      ? [[{type:"open_app",text:"Личный кабинет",web_app:"id402810962699_bot",payload:"profile"}]] : defaultButtons;
     const result = item.maxUserId
       ? await sendMaxToUser(token, item.maxUserId, item.text, buttons)
       : await sendMaxMessage(token, item.chatId, item.text, buttons);

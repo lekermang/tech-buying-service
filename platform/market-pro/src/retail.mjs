@@ -1,5 +1,6 @@
 import { makeId, nowIso } from "./ids.mjs";
-import { applyPrice, defaultPriceSettings, repriceCatalog } from "./price-engine.mjs";
+import { applyPrice, defaultPriceSettings, repriceCatalog, retailFromSupplier, DEFAULT_MARKUP } from "./price-engine.mjs";
+import { qrMatrix } from "./qr.mjs";
 import { productKey } from "./retail-parse.mjs";
 import { notify, notifyOwner } from "./notify.mjs";
 import { categoryCoverPath, fallbackFor } from "./photo-match.mjs";
@@ -174,7 +175,7 @@ export function applyRetailImport(state, items = [], meta = {}) {
         updatedAt,
         source: raw.source || "danel",
       },
-      retail.settings,
+      defaultPriceSettings(),
     );
     existing.set(key, next);
     if (current) {
@@ -229,7 +230,7 @@ export function applyRetailImport(state, items = [], meta = {}) {
 export function repriceRetail(state) {
   const retail = ensureRetailState(state);
   for (const item of Object.values(retail.products)) {
-    retail.products[item.id] = applyPrice(item, retail.settings);
+    retail.products[item.id] = applyPrice(item);
   }
   return { ok: true, total: Object.keys(retail.products).length };
 }
@@ -243,6 +244,8 @@ function stale(retail, item, now = Date.now()) {
 export function publicRetailProduct(retail, item, now = Date.now()) {
   if (!item || item.stock === "sold" || item.stock === "unavailable") return null;
   const outdated = stale(retail, item, now);
+  // One retail rule for cards, orders, sharing and exports, even on legacy imports.
+  const price = outdated || item.askPrice ? null : retailFromSupplier(item.supplierPrice, DEFAULT_MARKUP);
   return {
     id: item.id,
     title: item.title,
@@ -255,8 +258,8 @@ export function publicRetailProduct(retail, item, now = Date.now()) {
     region: item.region,
     sim: item.sim,
     kit: item.kit,
-    retailPrice: outdated ? null : item.retailPrice,
-    askPrice: Boolean(item.askPrice || outdated || item.retailPrice == null),
+    retailPrice: price,
+    askPrice: price == null,
     stock: item.kalugaQty > 0 ? "kaluga" : item.stock,
     stockLabel: STOCK_LABEL[item.kalugaQty > 0 ? "kaluga" : item.stock] || item.stock,
     city: "Калуга",
@@ -332,6 +335,8 @@ export function listRetailCatalog(state, query = {}, allRows = false) {
   };
 }
 
+const shopCode = qrMatrix("https://max.ru/id402810962699_bot?startapp=shop");
+const channelCode = qrMatrix("https://max.ru/id402810962699_biz");
 // Source prices are returned only to an authenticated owner. No raw import rows are exported.
 export function priceRows(state, query = {}, owner = false) {
   const { items, latestAt, categories } = listRetailCatalog(state, query, true);
@@ -343,7 +348,7 @@ export function priceRows(state, query = {}, owner = false) {
       stock: p.stock, label: p.stockLabel, base: value, validUntil: p.validUntil, updatedAt: p.updatedAt });
   }
   return { ok: true, rows, latestAt, total: items.length, excluded: items.length - rows.length,
-    basis: owner ? "purchase" : "retail", categories: categories.map(({ id, title }) => ({ id, title })) };
+    shopCode, channelCode, basis: owner ? "purchase" : "retail", categories: categories.map(({ id, title }) => ({ id, title })) };
 }
 
 export function retailHome(state) {
@@ -397,7 +402,7 @@ export function createRetailOrder(state, input = {}, now = Date.now(), buyer = n
     status: "new",
     supplierPriceAtOrder: product.supplierPrice,
     retailPriceAtOrder: pub.retailPrice,
-    markupAtOrder: product.markupRub,
+    markupAtOrder: pub.retailPrice == null ? null : DEFAULT_MARKUP,
     source: product.source,
     priceUpdatedAt: product.updatedAt,
     stalePrice: Boolean(pub.stale || pub.askPrice),

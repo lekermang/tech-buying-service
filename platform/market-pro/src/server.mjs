@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicUser, validateMaxInitData, verifyMaxContact } from "./auth.mjs";
+import { billView, membership, ownerPayments, changeTransfer, plans, cancelBill } from "./subscriptions.mjs";
 import { readListingPrice } from "./parser.mjs";
 import { clientIp, createRateLimiter, normalizePhotos, safeEqual, securityHeaders } from "./security.mjs";
 import { handleMarketUpdate } from "./bot.mjs";
@@ -14,7 +15,7 @@ import {
   advanceDeal,
   applyReprice,
   attachReceipt,
-  bulkConfirmInvoices,
+  becomeProfessional,
   confirmDrafts,
   createDraftFromText,
   createDraftsFromTable,
@@ -39,7 +40,8 @@ import {
   rememberMaxTicket,
   takeMaxTicket,
   reserveListing,
-  reviewInvoice,
+  reviewTransfer,
+  isSuperOwner,
   searchListings,
   sessionUser,
   shopPublic,
@@ -192,11 +194,25 @@ export function createMarketServer({
           listing.wantMatched = true;
         }
       }
-      if (botToken && (state.maxOutbox || []).some((item) => item.status === "queued")) {
-        await flushMaxOutbox(state, botToken, publicBaseUrl);
-      }
+      // Persist before sending payment notifications. Claim this batch in the same commit.
+      const batch = botToken ? (state.maxOutbox || []).filter(item=>item.status==="queued") : [];
+      for (const item of batch) item.status="sending";
       await saveState(dataDir, state);
       reading = null;
+      if (batch.length) {
+        for (const item of batch) item.status="queued";
+        await flushMaxOutbox({maxOutbox:batch},botToken,publicBaseUrl).catch(()=>{});
+        const sent=new Map(batch.map(item=>[item.id,item]));
+        for (let attempt=0;attempt<3;attempt++) {
+          const latest=await loadState(dataDir);
+          for (const row of latest.maxOutbox || []) {
+            const item=sent.get(row.id);
+            if (item && row.status==="sending") Object.assign(row,item,item.status==="queued"?{status:"error",error:"send_unknown"}:{});
+          }
+          try { await saveState(dataDir,latest); break; }
+          catch (error) { if (error.message!=="state_conflict") throw error; }
+        }
+      }
       return result;
     });
     queue = run.catch(() => {});
@@ -217,7 +233,7 @@ export function createMarketServer({
     try {
       const url = new URL(req.url ?? "/", "http://market.local");
       const ip = clientIp(req);
-      if (url.pathname.startsWith("/api/retail/")) res.setHeader("cache-control", "no-store");
+      if (url.pathname.startsWith("/api/")) res.setHeader("cache-control", "no-store");
       if (req.method === "OPTIONS") return send(res, 204, { ok: true });
       const isAsset = url.pathname.startsWith("/retail-photo/") || url.pathname.startsWith("/assets/");
       // Reopening the mini app fetches several scripts and styles at once.
@@ -277,16 +293,18 @@ export function createMarketServer({
         if (limitAuth(`reg:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много попыток регистрации." });
         const body = await readBody(req);
         const result = await withState((state) => {
-          if (body.maxUserId) return { ok: false, code: "max_spoof", message: "Идентификатор MAX принимается только после проверки подписи." };
+          if (body.maxUserId || body.maxChatId) return { ok: false, code: "max_spoof", message: "Идентификатор MAX принимается только после проверки подписи." };
           if (requireMaxAuth || body.maxTicket) {
             const pending = takeMaxTicket(state, body.maxTicket);
             if (!pending) return { ok: false, code: "max_auth", message: "Сначала подтвердите вход через MAX." };
-            return registerUser(state, {
+            const registered = registerUser(state, {
               ...body,
               maxUserId: pending.maxUserId,
               name: body.name || pending.name,
               referralCode: body.referralCode || pending.referralCode,
             });
+            if (registered.ok) state.sessions[registered.sessionId].verifiedMaxId = Number(pending.maxUserId);
+            return registered;
           }
           return registerUser(state, body);
         });
@@ -304,7 +322,10 @@ export function createMarketServer({
             startParam: checked.startParam || "",
           });
           const existing = loginMaxUser(state, checked.user.id);
-          if (existing) return { ...existing, startParam: checked.startParam || "" };
+          if (existing) {
+            state.sessions[existing.sessionId].verifiedMaxId = Number(checked.user.id);
+            return { ...existing, startParam: checked.startParam || "" };
+          }
           const ticket = rememberMaxTicket(state, {
             maxUserId: Number(checked.user.id),
             name: checked.user.first_name || "Партнёр MAX",
@@ -348,7 +369,11 @@ export function createMarketServer({
         const result = await withState((state) => {
           const user = sessionUser(state, bearer(req));
           if (!user) return { ok: false, code: "auth" };
-          return { ok: true, user: publicUser(user), menu: menuFor(state, user), tariff: tariffOf(state, user), shop: state.shops[user.shopId] };
+          const tariff = tariffOf(state,user);
+          const manage = canReview(state, bearer(req), user);
+          return { ok:true, user:publicUser(user), menu:menuFor(state,user), tariff, shop:state.shops[user.shopId],
+            membership:membership(state,user,tariff), manage,
+            waiting:manage ? Object.values(state.invoices).filter(i=>i.status==="receipt_uploaded").length : undefined };
         });
         return send(res, result.ok ? 200 : 401, result);
       }
@@ -525,15 +550,42 @@ export function createMarketServer({
         const result = await withState((state) => advanceDeal(state, sessionUser(state, bearer(req)), body.dealId, body.action));
         return send(res, result.ok ? 200 : 400, result);
       }
-      if (req.method === "POST" && url.pathname === "/api/invoice") {
-        const body = await readBody(req);
-        const result = await withState((state) => createInvoice(state, sessionUser(state, bearer(req)), body.tariff || "PRO"));
-        return send(res, result.ok ? 200 : 400, result);
+      if (req.method === "GET" && url.pathname === "/api/plans") {
+        return send(res,200,await readRetail(state=>({ok:true,trialDays:state.settings.trialDays,offers:plans(state.settings)})));
       }
-      if (req.method === "POST" && url.pathname === "/api/receipt") {
+      if (req.method === "GET" && url.pathname === "/api/subscription") {
+        const result = await withState(state=>{
+          const user = sessionUser(state,bearer(req));
+          if (!user) return {ok:false,code:"auth"};
+          return {ok:true,...membership(state,user,tariffOf(state,user),true)};
+        });
+        return send(res,result.ok?200:401,result);
+      }
+      if (req.method === "POST" && ["/api/invoice","/api/receipt","/api/subscription/cancel","/api/subscription/business"].includes(url.pathname)) {
         const body = await readBody(req);
-        const result = await withState((state) => attachReceipt(state, sessionUser(state, bearer(req)), body.invoiceId, body.receiptText));
-        return send(res, result.ok ? 200 : 400, result);
+        const result = await withState(state=>{
+          const user = sessionUser(state,bearer(req));
+          if (!user) return {ok:false,code:"auth",message:"Войдите через MAX."};
+          if (url.pathname.endsWith("/business")) return becomeProfessional(state,user,body.role);
+          if (url.pathname.endsWith("/cancel")) return cancelBill(state,user,body.invoiceId);
+          const answer = url.pathname==="/api/invoice" ? createInvoice(state,user,body.tariff||"PRO")
+            : attachReceipt(state,user,body.invoiceId,body.receiptText);
+          return answer.ok ? {...answer,invoice:billView(answer.invoice)} : answer;
+        });
+        return send(res,result.ok?200:result.code==="auth"?401:400,result);
+      }
+      // Only the verified, bound MAX owner can review payments and switch between
+      // preconfigured destinations. No permission to edit them or change the binding.
+      if ((req.method==="GET" && url.pathname==="/api/payments") ||
+          (req.method==="POST" && ["/api/payments/review","/api/payments/transfer"].includes(url.pathname))) {
+        const body = req.method==="POST" ? await readBody(req) : null;
+        const result = await withState(state=>{
+          const user = sessionUser(state,bearer(req));
+          if (!canReview(state,bearer(req),user)) return {ok:false,code:"forbidden"};
+          if (url.pathname==="/api/payments/transfer") return changeTransfer(state,body||{},user.id);
+          return body ? reviewTransfer(state,body,user.id) : ownerPayments(state);
+        });
+        return send(res,result.ok?200:result.code==="forbidden"?403:400,result);
       }
       if (req.method === "GET" && url.pathname === "/api/invite") {
         const result = await withState((state) => {
@@ -889,7 +941,7 @@ export function createMarketServer({
             ok: true,
             listings: Object.values(state.listings).filter((l) => l.ownerId === user.id),
             deals: Object.values(state.deals).filter((d) => d.buyerId === user.id || d.sellerId === user.id),
-            invoices: Object.values(state.invoices).filter((i) => i.userId === user.id),
+            invoices: Object.values(state.invoices).filter((i) => i.userId === user.id).map(billView),
           };
         });
         return send(res, result.ok ? 200 : 401, result);
@@ -925,7 +977,7 @@ export function createMarketServer({
           return {
             ok: true,
             role,
-            payments: staffCan(auth.person, "payments_view") || role === "admin" ? Object.values(state.invoices).filter((item) => item.status === "receipt_uploaded" || item.status === "pending") : [],
+            payments: staffCan(auth.person, "payments_view") || role === "admin" ? Object.values(state.invoices).filter((item) => item.status === "receipt_uploaded").map(({number,amountRub,status})=>({number,amountRub,status})) : [],
             complaints: staffCan(auth.person, "complaints") || role === "admin" ? (state.complaints || []).slice(0, 30) : [],
             appeals: staffCan(auth.person, "appeals") || role === "admin" ? (state.appeals || []).slice(0, 30) : [],
             quality: staffCan(auth.person, "quality") || role === "admin" ? (state.quality || []).slice(0, 30) : [],
@@ -984,7 +1036,7 @@ export function createMarketServer({
           return send(res, result.ok ? 200 : 400, result);
         }
         if (req.method === "GET" && url.pathname === "/api/owner/dashboard") {
-          const result = await withState((state) => ({ ok: true, ...ownerDashboard(state), daily: dailyReport(state) }));
+          const result = await withState((state) => ({ ok: true, ...ownerDashboard(state), payments:ownerPayments(state), daily: dailyReport(state) }));
           return send(res, 200, result);
         }
         if (req.method === "POST" && url.pathname === "/api/owner/buyout") {
@@ -994,13 +1046,17 @@ export function createMarketServer({
         }
         if (req.method === "POST" && url.pathname === "/api/owner/invoice") {
           const body = await readBody(req);
-          const result = await withState((state) => (body.ids ? bulkConfirmInvoices(state, body.ids) : reviewInvoice(state, body.invoiceId, body.action)));
+          const result = await withState(state => reviewTransfer(state,body,"owner"));
           return send(res, result.ok ? 200 : 400, result);
+        }
+        if (req.method==="POST" && url.pathname==="/api/owner/transfer") {
+          const result = await readBody(req).then(body=>withState(state=>changeTransfer(state,body,"owner")));
+          return send(res,result.ok?200:400,result);
         }
         if (req.method === "POST" && url.pathname === "/api/owner/settings") {
           const body = await readBody(req);
           const result = await withState((state) => updateSettings(state, body));
-          return send(res, 200, result);
+          return send(res, result.ok ? 200 : 400, result);
         }
         if (req.method === "GET" && url.pathname === "/api/owner/bank") {
           const result = await withState((state) => bankReconcileStatus(state.settings));
@@ -1121,12 +1177,13 @@ export function createMarketServer({
           const body = await readBody(req);
           const result = await withState((state) => {
             const retail = ensureRetailState(state);
-            if (body.markupRub != null && (!Number.isSafeInteger(body.markupRub) || body.markupRub < 0)) return { ok: false, message: "Введите целое число рублей от нуля." };
-            retail.settings = { ...retail.settings, ...body, markupRub: body.markupRub == null ? retail.settings.markupRub : Number(body.markupRub) };
+            if ((body.markupRub != null && body.markupRub!==3000) || ["productMarkup","categoryMarkup","brandMarkup","fixedPrice","autoPricing"].some(k=>Object.hasOwn(body,k)))
+              return {ok:false,message:"Общий прайс использует закупку плюс 3 000 ₽. Для разовой наценки откройте «Собрать прайс»."};
+            retail.settings = { ...retail.settings, ...body, markupRub:3000 };
             repriceRetail(state);
             return { ok: true, settings: retail.settings };
           });
-          return send(res, 200, result);
+          return send(res, result.ok?200:400, result);
         }
         if (req.method === "POST" && url.pathname === "/api/owner/retail/order") {
           const body = await readBody(req);
@@ -1153,6 +1210,7 @@ export function createMarketServer({
       }
       return send(res, 404, { ok: false, code: "not_found" });
     } catch (error) {
+      if (error.message==="state_conflict") return send(res,409,{ok:false,code:"conflict",message:"Данные изменились. Обновите страницу и проверьте статус."});
       return send(res, 400, { ok: false, code: "bad_request", message: String(error.message || error) });
     }
   });
@@ -1238,6 +1296,11 @@ async function sendAudio(res, file, req) {
   } finally {
     await audio.close();
   }
+}
+
+function canReview(state, session, user) {
+  return Boolean(user?.status==="active" && isSuperOwner(state,user)
+    && state.sessions[session]?.verifiedMaxId === Number(user.maxUserId));
 }
 
 function bearer(req) {

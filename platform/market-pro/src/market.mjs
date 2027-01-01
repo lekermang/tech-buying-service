@@ -2,7 +2,8 @@ import { audit } from "./store.mjs";
 import { makeCode, makeId, nowIso, sha256 } from "./ids.mjs";
 import { parseCsv, parseListingLine, parseNaturalCommand } from "./parser.mjs";
 import { normalizePhotos } from "./security.mjs";
-import { publicSafeListing } from "./access.mjs";
+import { publicSafeListing, hasPaidAccess, isPrivateSeller } from "./access.mjs";
+import { DAY, OPEN_INVOICE, newDestination, destination, expireBills, plans, checkReview, billView } from "./subscriptions.mjs";
 import { notify, notifyOwner } from "./notify.mjs";
 
 export const ROLES = [
@@ -28,6 +29,7 @@ function addMs(isoOrNow, ms) {
 
 export function tariffOf(state, user, now = Date.now()) {
   if (!user) return state.settings.tariffs.FREE;
+  if (isSuperOwner(state, user)) return { ...state.settings.tariffs.BUSINESS, owner: true };
   if (user.tariff === "PRO" || user.tariff === "BUSINESS") {
     if (!user.tariffUntil || Date.parse(user.tariffUntil) > now) return state.settings.tariffs[user.tariff];
   }
@@ -38,7 +40,7 @@ export function tariffOf(state, user, now = Date.now()) {
 export function menuFor(state, user) {
   const tariff = tariffOf(state, user);
   const seller = Boolean(user);
-  const pro = user && user.accountType !== "seller";
+  const pro = user && user.accountType !== "seller" && !isSuperOwner(state,user);
   const proLive = tariff.code !== "FREE" || tariff.trial;
   const items = [
     { id: "add", title: "Подать заявку", show: Boolean(seller) },
@@ -65,7 +67,7 @@ export function menuFor(state, user) {
 }
 
 export function isSuperOwner(state, user) {
-  if (!user?.maxUserId) return false;
+  if (!user?.maxUserId || ["banned","banned_temp","review_ban"].includes(user.status)) return false;
   return Number(state.settings.superOwnerMaxUserId) === Number(user.maxUserId);
 }
 
@@ -80,6 +82,7 @@ export function bindSuperOwner(state, maxUserId) {
   if (!id) return fail("max_required", "Нужен подтверждённый MAX User ID.");
   const current = Number(state.settings.superOwnerMaxUserId || 0);
   if (current && current !== id) return fail("owner_locked", "SUPER_OWNER уже закреплён за другим подтверждённым MAX ID.");
+  if (current === id) return {ok:true, maxUserId:id, reused:true};
   state.settings.superOwnerMaxUserId = id;
   state.settings.ownerMaxUserIds = [id];
   const user = Object.values(state.users).find((item) => Number(item.maxUserId) === id);
@@ -259,7 +262,7 @@ export function registerUser(state, input, now = Date.now()) {
   if (accountType === "pro" && user.city && (user.categories.length || input.confirmProfile !== false)) {
     user.profileConfirmed = Boolean(user.city);
     if (user.profileConfirmed && !user.trialUsed) {
-      user.trialUntil = addMs(null, state.settings.trialDays * 86400000);
+      user.trialUntil = state.settings.trialDays > 0 ? nowIso(now + state.settings.trialDays * DAY) : null;
       user.trialUsed = true;
     }
   }
@@ -699,97 +702,126 @@ export function advanceDeal(state, user, dealId, action, now = Date.now(), extra
   return { ok: true, deal, note: "Расчёт на первом этапе проходит напрямую между сторонами. Площадка деньги не хранит." };
 }
 
+export function becomeProfessional(state, user, role, now = Date.now()) {
+  if (!user || user.status !== "active") return fail("auth","Войдите в активный профиль.");
+  if (!isPrivateSeller(user) || !ROLE_IDS.has(role) || ["private","customer"].includes(role)) return fail("role","Проверьте тип профиля.");
+  if (!user.city) return fail("city","Сначала укажите город в профиле.");
+  user.accountType = "pro";
+  user.role = role;
+  if (!user.trialUsed && state.settings.trialDays > 0 && user.tariff === "FREE") {
+    user.trialUntil = nowIso(now + state.settings.trialDays * DAY);
+    user.trialUsed = true;
+  }
+  user.profileConfirmed = true;
+  audit(state,user.id,"business_profile",{role});
+  return {ok:true};
+}
+
 export function createInvoice(state, user, tariffCode = "PRO", now = Date.now()) {
-  const tariff = state.settings.tariffs[tariffCode];
-  if (!tariff || !tariff.priceRub) return fail("tariff", "Этот тариф нельзя оплатить.");
-  if (user.accountType === "seller") return fail("seller_free", "Обычному продавцу подписка не нужна.");
-  const open = Object.values(state.invoices).find((item) => item.userId === user.id && ["pending", "receipt_uploaded", "need_info"].includes(item.status));
-  if (open) return { ok: true, invoice: open, bank: state.settings.bank, reused: true, warning: "Открытый счёт уже есть. Повторно платить не нужно." };
-  const promo = state.settings.promo;
-  const promoLive = promo?.active && promo.priceRub && (!promo.until || Date.parse(promo.until) > now);
-  const basePrice = promoLive ? Number(promo.priceRub) : tariff.priceRub;
-  const discountRub = Math.min(user.bonusRub || 0, state.settings.maxReferralDiscountRub || 500, Math.max(0, basePrice - 1));
-  state.seq.invoice += 1;
+  if (!user || user.status !== "active") return fail("auth","Нужен активный профиль.");
+  if (isPrivateSeller(user)) return fail("seller_free", "Для личных продаж подписка не нужна.");
+  if (isSuperOwner(state,user)) return fail("owner","Владельцу оплачивать доступ не нужно.");
+  expireBills(state, now);
+  const plan = plans(state.settings,user,now).find(p=>p.code===tariffCode);
+  if (!plan) return fail("tariff","Этот тариф недоступен.");
+  const open = Object.values(state.invoices).find(i=>i.userId===user.id && OPEN_INVOICE.includes(i.status));
+  if (open) {
+    if (open.tariff !== tariffCode) return fail("open","У вас уже есть другой счёт. Проверьте его в профиле.");
+    return {ok:true,invoice:open,bank:open.status==="pending" ? destination(state,open) : undefined,reused:true};
+  }
+  if (["PRO","BUSINESS"].includes(user.tariff) && (!user.tariffUntil || Date.parse(user.tariffUntil)>now)) {
+    if (!user.tariffUntil) return fail("unlimited","Доступ уже открыт без ограничения срока.");
+    if (user.tariff!==tariffCode) return fail("active","До конца действующего тарифа можно продлить его без потери дней.");
+  }
+  const bank = newDestination(state.settings);
+  if (!bank) return fail("bank","Получатель не настроен. Обратитесь в поддержку.");
+  const number = `MP-${++state.seq.invoice}`;
   const invoice = {
-    id: makeId("inv"),
-    number: `MP-${state.seq.invoice}`,
-    userId: user.id,
-    tariff: tariff.code,
-    amountRub: basePrice - discountRub,
-    discountRub,
-    purpose: `MARKET PRO ${tariff.code} ${`MP-${state.seq.invoice}`}`,
-    status: "pending",
-    createdAt: nowIso(now),
-    expiresAt: addMs(null, 3 * 86400000),
-    receiptHash: null,
-    receiptNote: "",
+    id:makeId("inv"), number, userId:user.id, tariff:plan.code, days:plan.days, destination:bank,
+    amountRub:plan.amountRub, discountRub:plan.discountRub, purpose:`MARKET PRO ${number}`,
+    status:"pending", revision:0, createdAt:nowIso(now), expiresAt:nowIso(now+3*DAY),
+    receiptHash:null, receiptNote:"",
   };
   state.invoices[invoice.id] = invoice;
-  state.ownerQueue.unshift({ type: "payment", invoiceId: invoice.id, createdAt: nowIso(now) });
-  audit(state, user.id, "invoice", { invoiceId: invoice.id, amount: invoice.amountRub });
-  notify(state, user.id, "invoice", `Счёт ${invoice.number} на ${invoice.amountRub} ₽. Подписка включится только после подтверждения оплаты владельцем.`);
-  notifyOwner(state, "invoice", `Новый счёт ${invoice.number}: ${user.shopTitle || user.name}, ${invoice.amountRub} ₽, тариф ${invoice.tariff}.`);
-  return {
-    ok: true,
-    invoice,
-    bank: state.settings.bank,
-    warning: "Подписка активируется только после подтверждения поступления владельцем. Картинка чека сама по себе оплату не подтверждает.",
-  };
+  state.ownerQueue.unshift({type:"payment",invoiceId:invoice.id,createdAt:nowIso(now)});
+  audit(state,user.id,"invoice",{invoiceId:invoice.id,amount:invoice.amountRub});
+  notify(state,user.id,"invoice",`Счёт ${number} за ${plan.code} на ${plan.amountRub} ₽. Реквизиты и статус доступны в профиле, в разделе «Подписка».`);
+  notifyOwner(state,"invoice",`Создан счёт ${number} · ${plan.code} · ${plan.amountRub} ₽. Ожидается перевод.`);
+  return {ok:true,invoice,bank};
 }
 
 export function attachReceipt(state, user, invoiceId, receiptText, now = Date.now()) {
+  if (!user || user.status !== "active") return fail("auth","Войдите в активный профиль.");
   const invoice = state.invoices[invoiceId];
-  if (!invoice || invoice.userId !== user.id) return fail("not_found", "Счёт не найден.");
-  if (invoice.status === "paid") return fail("already_paid", "Счёт уже подтверждён. Повторный чек тариф не продлевает.");
-  if (invoice.status === "receipt_uploaded") return { ok: true, invoice, activated: false, reused: true };
-  if (Date.parse(invoice.expiresAt) < now) return fail("expired", "Срок счёта истёк.");
-  const hash = sha256(String(receiptText || "").trim().toLowerCase());
-  const dup = Object.values(state.invoices).find((item) => item.receiptHash === hash && item.id !== invoice.id);
-  if (dup) return fail("duplicate_receipt", "Этот чек уже загружался.");
-  invoice.receiptHash = hash;
-  invoice.receiptNote = String(receiptText || "").slice(0, 2000);
-  invoice.status = "receipt_uploaded";
-  invoice.receiptAt = nowIso(now);
-  audit(state, user.id, "receipt", { invoiceId });
-  notify(state, user.id, "receipt", `Чек по счёту ${invoice.number} получен. Подписка ещё не включена, ждём подтверждение поступления денег.`);
-  notifyOwner(state, "receipt", `Чек по счёту ${invoice.number} от ${user.shopTitle || user.name}. Сумма ${invoice.amountRub} ₽. Подписку не включать, пока деньги не подтверждены.`);
-  return { ok: true, invoice, activated: false };
+  if (!invoice || invoice.userId!==user.id) return fail("not_found","Счёт не найден.");
+  if (invoice.status === "paid") return fail("already_paid","Счёт уже оплачен.");
+  if (invoice.status === "receipt_uploaded") return {ok:true,invoice,activated:false,reused:true};
+  expireBills(state,now);
+  if (!["pending","need_info"].includes(invoice.status)) return fail("closed","Счёт закрыт. Если уже перевели деньги, обратитесь в поддержку. Повторно платить не нужно.");
+  const text = typeof receiptText==="string" ? receiptText.trim().replace(/\s+/g," ") : "";
+  if (text.length<6 || text.length>90 || !/\d/.test(text) || !/^[\p{L}\d .:#№_/-]+$/u.test(text))
+    return fail("reference","Укажите номер операции из квитанции, от 6 до 90 знаков. Не отправляйте реквизиты карты.");
+  const normalized = text.normalize("NFKC").toLowerCase().replace(/[\s.:#_-]/g,"");
+  if (normalized.length<6 || normalized===invoice.number.toLowerCase().replace("-",""))
+    return fail("reference","Укажите номер банковской операции, а не номер счёта MARKET PRO.");
+  const hash = sha256(normalized);
+  if (Object.values(state.invoices).some(i=>i.id!==invoice.id && i.status!=="rejected" && (i.receiptHash===hash || i.receiptHash===sha256(text.toLowerCase()))))
+    return fail("duplicate_receipt","Эта операция уже указана. Проверьте номер или обратитесь в поддержку.");
+  invoice.receiptHash=hash;
+  invoice.receiptNote=text;
+  invoice.status="receipt_uploaded";
+  invoice.receiptAt=nowIso(now);
+  invoice.revision=(invoice.revision||0)+1;
+  delete invoice.reviewNote;
+  audit(state,user.id,"receipt",{invoiceId});
+  notify(state,user.id,"receipt",`Проверяем перевод по счёту ${invoice.number}. Не переводите деньги повторно.`);
+  notifyOwner(state,"receipt",`Проверьте поступление ${invoice.amountRub} ₽ по счёту ${invoice.number}. Откройте «Профиль» → «Платежи».`);
+  return {ok:true,invoice,activated:false};
 }
 
-export function reviewInvoice(state, invoiceId, action, now = Date.now()) {
-  const invoice = state.invoices[invoiceId];
-  if (!invoice) return fail("not_found", "Счёт не найден.");
-  if (action === "reject") {
-    invoice.status = "rejected";
-    notify(state, invoice.userId, "invoice", `Счёт ${invoice.number} отклонён. Подписка не включена.`);
-    audit(state, "owner", "invoice_reject", { invoiceId });
-    return { ok: true, invoice };
-  }
-  if (action === "clarify") {
-    invoice.status = "need_info";
-    notify(state, invoice.userId, "invoice", `По счёту ${invoice.number} нужны уточнения. Подписка пока не включена.`);
-    return { ok: true, invoice };
-  }
-  if (action !== "confirm") return fail("unknown_action", "Неизвестное действие.");
-  if (invoice.status === "paid") return fail("already_paid", "Счёт уже подтверждён. Повторное подтверждение тариф не продлевает.");
-  invoice.status = "paid";
-  invoice.paidAt = nowIso(now);
-  const user = state.users[invoice.userId];
-  user.tariff = invoice.tariff;
-  const base = user.tariffUntil && Date.parse(user.tariffUntil) > now ? user.tariffUntil : nowIso(now);
-  user.tariffUntil = addMs(base, (state.settings.proDays || 30) * 86400000);
-  if (invoice.discountRub) user.bonusRub = Math.max(0, (user.bonusRub || 0) - invoice.discountRub);
-  grantReferralIfDue(state, user, now);
-  state.ownerQueue = state.ownerQueue.filter((item) => item.invoiceId !== invoice.id);
-  notify(state, user.id, "invoice", `Оплата ${invoice.number} подтверждена. Тариф ${invoice.tariff} действует до ${user.tariffUntil}.`);
-  audit(state, "owner", "invoice_confirm", { invoiceId, userId: user.id });
-  return { ok: true, invoice, user };
+// Entry point for both the owner console and the verified MAX owner's inbox.
+export function reviewTransfer(state, body, actor, now = Date.now()) {
+  const invoice = state.invoices[body.invoiceId];
+  const checked = checkReview(state,invoice,body);
+  if (!checked.ok) return checked;
+  const result = reviewInvoice(state,body.invoiceId,body.action,now,checked,actor);
+  return result.ok ? {ok:true,invoice:billView(invoice)} : result;
 }
 
-export function bulkConfirmInvoices(state, invoiceIds, now = Date.now()) {
-  const results = [];
-  for (const id of invoiceIds) results.push(reviewInvoice(state, id, "confirm", now));
-  return { ok: true, results };
+export function reviewInvoice(state, invoiceId, action, now=Date.now(), checked={}, actor="owner") {
+  const invoice=state.invoices[invoiceId];
+  if (!invoice) return fail("not_found","Счёт не найден.");
+  if (invoice.status==="paid") return fail("already_paid","Счёт уже подтверждён.");
+  if (invoice.status!=="receipt_uploaded") return fail("status","Нет перевода на проверке.");
+  const user=state.users[invoice.userId];
+  if (!user || !["reject","clarify","confirm"].includes(action)) return fail("invalid","Проверьте данные.");
+  if (action==="confirm" && (user.status!=="active" || isPrivateSeller(user)))
+    return fail("inactive","Участник ограничен. Свяжитесь с ним для решения вопроса.");
+  invoice.reviewedAt=nowIso(now);
+  invoice.revision=(invoice.revision||0)+1;
+  invoice.reviewedBy=actor;
+  if (action!=="clarify") state.ownerQueue=state.ownerQueue.filter(row=>row.invoiceId!==invoiceId);
+  audit(state,actor,"invoice_"+action,{invoiceId,userId:user.id,amount:invoice.amountRub});
+  if (action!=="confirm") {
+    invoice.status=action==="clarify"?"need_info":"rejected";
+    invoice.reviewNote=checked.note || "";
+    const status=action==="clarify"?"Уточните данные перевода":"Перевод не подтверждён";
+    notify(state,user.id,"invoice",`${status} · ${invoice.number}. Откройте «Подписка» в профиле. Не платите повторно.`);
+    return {ok:true,invoice};
+  }
+  const base=Math.max(now,Date.parse(user.tariffUntil)||0,Date.parse(user.trialUntil)||0);
+  invoice.status="paid";
+  invoice.paidAt=nowIso(now);
+  invoice.bankHash=checked.bankHash;
+  invoice.bankSuffix=checked.bankSuffix;
+  user.tariff=invoice.tariff;
+  user.tariffUntil=nowIso(base+(invoice.days || state.settings.proDays || 30)*DAY);
+  invoice.accessUntil=user.tariffUntil;
+  if (invoice.discountRub) user.bonusRub=Math.max(0,(user.bonusRub||0)-invoice.discountRub);
+  grantReferralIfDue(state,user,now);
+  const date=new Date(user.tariffUntil).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"});
+  notify(state,user.id,"invoice",`Поступление по счёту ${invoice.number} подтверждено. ${invoice.tariff} действует до ${date} мск.`);
+  return {ok:true,invoice,user};
 }
 
 function grantReferralIfDue(state, user, now) {
@@ -912,6 +944,7 @@ export function ownerDashboard(state, now = Date.now()) {
   settleReferrals(state, now);
   hideStale(state, now);
   const listings = Object.values(state.listings);
+  expireBills(state, now);
   const invoices = Object.values(state.invoices);
   const paid = invoices.filter((i) => i.status === "paid");
   const users = Object.values(state.users);
@@ -930,11 +963,11 @@ export function ownerDashboard(state, now = Date.now()) {
     revenueToday: paid.filter((item) => Date.parse(item.paidAt || item.confirmedAt || 0) > now - 86400000).reduce((sum, item) => sum + item.amountRub, 0),
     revenueMonth: paid.filter((item) => Date.parse(item.paidAt || item.confirmedAt || 0) > now - 30 * 86400000).reduce((sum, item) => sum + item.amountRub, 0),
     netProfit: paid.reduce((sum, item) => sum + item.amountRub, 0) - (state.expensesRub || 0),
-    conversion: users.length ? Math.round((paid.length / users.length) * 100) : 0,
+    conversion: users.length ? Math.round((new Set(paid.map(i=>i.userId)).size / users.length) * 100) : 0,
     exchange: listings.filter((l) => l.status === "exchange").length,
     priority: listings.filter((l) => l.status === "priority").map((l) => publicListing(state, l)),
     interesting: listings.filter((l) => l.status === "priority" && interestingForOwner(state, l)).map((l) => publicListing(state, l)),
-    paymentsPending: invoices.filter((i) => i.status === "receipt_uploaded" || i.status === "pending"),
+    paymentsPending: invoices.filter((i) => i.status === "receipt_uploaded").map(billView),
     revenueSubscriptions: paid.reduce((sum, i) => sum + i.amountRub, 0),
     expensesRub: state.expensesRub || 0,
     expenses: (state.expenses || []).slice(0, 20),
@@ -942,7 +975,7 @@ export function ownerDashboard(state, now = Date.now()) {
     knowledge: state.knowledge || [],
     daily: null,
     referralDiscounts: paid.reduce((sum, i) => sum + (i.discountRub || 0), 0),
-    renewals: paid.filter((i) => Object.values(state.invoices).some((other) => other.userId === i.userId && other.status === "paid" && other.id !== i.id)).length,
+    renewals: paid.length - new Set(paid.map(i=>i.userId)).size,
     deals: Object.keys(state.deals).length,
     disputes: Object.values(state.deals).filter((d) => d.status === "dispute"),
     referrals: Object.values(state.referrals),
@@ -969,6 +1002,13 @@ export function ownerDashboard(state, now = Date.now()) {
 }
 
 export function updateSettings(state, patch) {
+  if (["superOwnerMaxUserId","ownerMaxUserIds","subscriptionTransfer"].some(k=>Object.hasOwn(patch,k))) return fail("protected","Используйте отдельные настройки владельца.");
+  const numberOk = (v, min=1, max=1000000) => Number.isSafeInteger(v) && v>=min && v<=max;
+  if ((patch.proDays!=null && !numberOk(patch.proDays,1,3660)) ||
+    (patch.trialDays!=null && !numberOk(patch.trialDays,0,366)) ||
+    (patch.promo?.active && !numberOk(patch.promo.priceRub)) ||
+    Object.entries(patch.tariffs||{}).some(([code,t])=>!["PRO","BUSINESS"].includes(code) || t?.code!==code || !numberOk(t.priceRub)))
+    return fail("settings","Проверьте цену и срок подписки. Укажите целые значения.");
   const next = { ...state.settings, ...patch };
   if (patch.tariffs) next.tariffs = { ...state.settings.tariffs, ...patch.tariffs };
   if (patch.promo) next.promo = { ...state.settings.promo, ...patch.promo };
@@ -1003,7 +1043,7 @@ export function shopPublic(state, slug, viewer = null) {
   const following = Boolean(viewer && state.shopFollows?.[`${viewer.id}:${shop.id}`]);
   const completed = Object.values(state.deals || {}).filter((deal) => deal.sellerId === shop.ownerId && deal.status === "completed").length;
   const official = Boolean(shop.official || owner?.official);
-  const paid = viewer && (viewer.id === shop.ownerId || ((viewer.tariff === "PRO" || viewer.tariff === "BUSINESS") && (!viewer.tariffUntil || Date.parse(viewer.tariffUntil) > Date.now())) || (viewer.trialUntil && Date.parse(viewer.trialUntil) > Date.now()));
+  const paid = viewer && (viewer.id === shop.ownerId || hasPaidAccess(state,viewer));
   const reveal = Boolean(!viewer ? official : official || paid || own || viewer.accountType === "seller");
   return {
     ok: true,
@@ -1052,7 +1092,7 @@ export function listPublicShops(state, { city = "", category = "", viewer = null
       if (catQ && !(owner.categories || []).includes(catQ)) return null;
       const listings = Object.values(state.listings).filter((l) => l.shopId === shop.id && ["exchange", "reserved"].includes(l.status));
       const official = Boolean(shop.official || owner.official);
-      const paid = viewer && (viewer.id === shop.ownerId || ((viewer.tariff === "PRO" || viewer.tariff === "BUSINESS") && (!viewer.tariffUntil || Date.parse(viewer.tariffUntil) > Date.now())) || (viewer.trialUntil && Date.parse(viewer.trialUntil) > Date.now()));
+      const paid = viewer && (viewer.id === shop.ownerId || hasPaidAccess(state,viewer));
       const reveal = Boolean(!viewer || official || paid || viewer?.accountType === "seller");
       return {
         slug: reveal ? shop.slug : "",

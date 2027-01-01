@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { emptyState, loadState, saveState } from "../src/store.mjs";
-import { confirmDrafts, createDraftFromText, createInvoice, registerUser, reviewInvoice } from "../src/market.mjs";
+import { attachReceipt, confirmDrafts, createDraftFromText, createInvoice, registerUser, reviewInvoice } from "../src/market.mjs";
 import { offerPrice, fileComplaint } from "../src/ops.mjs";
 import { acceptOffer, openListingChat, postChatMessage, sharePhone, visibleListing, searchExchange } from "../src/exchange.mjs";
 import { createMarketServer } from "../src/server.mjs";
@@ -74,11 +74,12 @@ test("одна жалоба не банит, автосверка банка в�
 
 test("реферальная скидка уменьшает следующий счёт и не применяется дважды", () => {
   const state = emptyState();
-  const referrer = registerUser(state, { name: "Партнёр", role: "reseller", city: "Калуга" });
-  const invited = registerUser(state, { name: "Новый", role: "buyer_shop", city: "Тула", referralCode: referrer.user.referralCode });
+  const referrer = registerUser(state, { name: "Партнёр", role: "reseller", city: "Калуга", maxUserId:701 });
+  const invited = registerUser(state, { name: "Новый", role: "buyer_shop", city: "Тула", maxUserId:702, referralCode: referrer.user.referralCode });
   const invoice = createInvoice(state, invited.user, "PRO");
-  reviewInvoice(state, invoice.invoice.id, "confirm", Date.now() + 4 * 86400000);
-  state.users[referrer.user.id].bonusRub = 100;
+  assert.ok(attachReceipt(state,invited.user,invoice.invoice.id,"MPREF1234").ok);
+  assert.ok(reviewInvoice(state,invoice.invoice.id,"confirm",Date.now()+4*86400000).ok);
+  assert.equal(referrer.user.bonusRub,100);
   const next = createInvoice(state, referrer.user, "PRO");
   assert.equal(next.invoice.amountRub, 400);
 });

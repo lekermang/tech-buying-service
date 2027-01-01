@@ -16,37 +16,45 @@
     return '"' + (/^[=+@-]/.test(cell) ? "'" : "") + cell.replaceAll('"','""') + '"';
   }
   function build(data, options = {}, now = Date.now()) {
-    const amount = options.markup ?? 0;
+    const custom = data.basis==="purchase" || data.basis==="manual";
+    const amount = custom ? options.markup ?? 3000 : 0;
     if (!markups.includes(amount)) throw new Error("Наценка не поддерживается");
     const names = new Map(data.categories.map(p=>[p.id, p.title]));
     const words = clean(options.q).toLowerCase().split(" ");
     const rows = data.rows.filter(p => Number.isSafeInteger(p.base) && p.base > 0 && Date.parse(p.validUntil) > now
       && (!options.category || p.category === options.category) && (!options.stock || p.stock === options.stock)
       && words.every(w => `${title(p)} ${names.get(p.category) || ""} ${p.storage || ""} ${p.brand || ""} ${p.color || ""} ${p.category}`.toLowerCase().includes(w)));
-    const header = "Новая техника · Калуга\nПрайс от " + date(new Date(now).toISOString())
-      + (data.latestAt ? "\nПоследнее обновление · "+date(data.latestAt) : "");
-    const footer = "Цену и наличие подтвердим перед заказом." + (options.channel ? "\nНовые поступления в MAX\n"+channel : "");
+    const shop = "https://max.ru/id402810962699_bot?startapp=shop";
+    const own = data.basis==="manual" || (data.basis==="purchase" && amount!==3000);
+    const header = (own ? "Прайс · Новая техника" : "СКУПКА24  •  MARKET PRO\nНовая техника  /  Калуга")
+      + "\n" + (data.latestAt ? "Цены от "+date(data.latestAt) : "Составлено "+date(new Date(now).toISOString()));
+    const footer = "Цену и наличие подтвердим перед заказом." + (own ? "" : "\nКаталог в MAX  "+shop)
+      + (options.channel ? "\nНовые поступления  "+channel : "");
+    const items=[];
+    const sorted = rows.sort((a,b)=>a.category.localeCompare(b.category,"ru")||title(a).localeCompare(title(b),"ru",{numeric:true}));
     const csv = ["Категория;Модель;Наличие;Цена (руб.);Обновление (мск)"];
     const pages = [];
     let lines = [], group;
-    for (const p of rows) {
+    for (const p of sorted) {
       const price = p.base + amount;
       const name = title(p);
       const cat = names.get(p.category) || "Техника";
       const label = { supplier:"У поставщика", kaluga:"В Калуге", preorder:"Под заказ", expected:"Ожидается" }[p.stock] || "Наличие уточняется";
-      const line = `${name} — ${fmt(price)} ₽ · ${label}`;
-      if (lines.join("\n").length + line.length + cat.length > 3000) {
+      items.push({name,cat,price,label,stock:p.stock});
+      const line = `${name}\n${fmt(price)} ₽  ·  ${label}`;
+      if (lines.join("\n").length + line.length + cat.length > 2820) {
         pages.push(lines.join("\n"));
         lines = [];
         group = null;
       }
-      if (group !== cat) lines.push((lines.length ? "\n" : "") + cat);
+      if (group !== cat) lines.push((lines.length ? "\n" : "") + "◆  " + cat + "\n");
       group = cat;
       lines.push(line);
       csv.push([csvCell(cat), csvCell(name), csvCell(label), price, csvCell(date(p.updatedAt))].join(";"));
     }
     if (lines.length) pages.push(lines.join("\n"));
-    return { count: rows.length, csv: csv.join("\r\n"), text: [header,...pages,footer].join("\n\n"),
+    return { count: rows.length, items, latestAt:data.latestAt, own, link:options.channel?channel:own?"":shop,
+      code:options.channel?data.channelCode:own?null:data.shopCode, csv: csv.join("\r\n"), text: [header,...pages,footer].join("\n\n"),
       pages: pages.map((s,i) => header + (pages.length>1 ? `\nЧасть ${i+1} из ${pages.length}` : "") + "\n\n"+s+"\n\n"+footer),
       expires: rows.reduce((time,p)=>Math.min(time,Date.parse(p.validUntil)),Infinity) };
   }
@@ -142,7 +150,7 @@
     const sheet = document.createElement("dialog");
     sheet.className="price-sheet";
     sheet.setAttribute("aria-label","Прайс новой техники");
-    sheet.innerHTML=`<div class="price-top"><h2>Прайс</h2><button data-action="manual">Свой прайс</button><button data-action="close" aria-label="Закрыть">×</button></div>
+    sheet.innerHTML=`<div class="price-top"><h2>Прайс</h2>${owner||manual?`<button data-action="manual">Свой прайс</button>`:""}<button data-action="close" aria-label="Закрыть">×</button></div>
       <div class="sheet-body">
         <p class="price-note" id="basis"></p>
         <div class="price-fields">
@@ -150,20 +158,24 @@
           <label>Наличие<select id="pstock"><option value="">Любое</option><option value="kaluga">В Калуге</option><option value="supplier">У поставщика</option><option value="preorder">Под заказ</option><option value="expected">Ожидается</option><option value="ask">Уточнить наличие</option></select></label>
         </div>
         <input id="pquery" type="search" aria-label="Найти модель" placeholder="Например, 17 Pro 256">
-        <b>Наценка на единицу, ₽</b>
-        <div class="price-marks">${markups.map(v=>`<button aria-label="${v?"Плюс "+v+" ₽":"Без наценки"}" data-amount="${v}">${v?"+"+v:"0 ₽"}</button>`).join("")}</div>
+        ${owner||manual?`<b>Наценка на единицу, ₽</b>
+        <div class="price-marks">${markups.map(v=>`<button aria-label="${v?"Плюс "+v+" ₽":"Без наценки"}" data-amount="${v}">${v?"+"+v:"0 ₽"}</button>`).join("")}</div>`:""}
         <label class="price-check"><input id="pchannel" type="checkbox">Добавить ссылку на канал MAX</label>
         <div class="price-info"><b id="pcount"></b><small id="pexcluded"></small></div>
+        <div class="price-type" role="group" aria-label="Формат отправки"><button data-mode="card">Карточка</button><button data-mode="pdf">PDF</button><button data-mode="text">Текст</button></div>
         <div id="ppager"><button data-action="prev" aria-label="Предыдущая часть">‹</button><span id="ppage"></span><button data-action="next" aria-label="Следующая часть">›</button></div>
+        <canvas id="pvisual" aria-label="Предпросмотр прайса" role="img"></canvas>
         <textarea readonly aria-label="Сообщение для отправки" id="ptext"></textarea>
         <label class="price-check" id="pguard" hidden><input type="checkbox" id="pconfirm">Разрешаю передачу цен закупки без наценки</label>
-        <div class="price-files"><button data-action="txt">Скачать TXT</button><button data-action="csv">Скачать CSV</button></div>
-        <button data-action="file" hidden>Поделиться всем прайсом в TXT</button>
+        <details><summary>Другие форматы</summary>
+          <div class="price-files"><button data-action="txt">Скачать TXT</button><button data-action="csv">Скачать CSV</button></div>
+          <button data-action="file" hidden>Поделиться всем прайсом в TXT</button>
+        </details>
       </div>
       <div class="price-bottom"><small id="pnote" role="status"></small><div class="price-files"><button data-action="copy">Копировать</button><button data-action="send">Поделиться</button></div></div>`;
     const find = id => sheet.querySelector("#"+id);
     const action = id => sheet.querySelector('[data-action="'+id+'"]');
-    find("basis").textContent = (owner ? "От закупки · Только для владельца." : data.basis==="manual" ? "От введённых вами цен." : "От розничной цены. Наценка добавляется сверху.") + " Цены витрины не изменятся.";
+    find("basis").textContent = owner ? "От закупки · Только для владельца." : manual ? "От введённых вами цен." : "Цены как в каталоге. В PDF войдёт вся подборка.";
     if (initial.applied?.length) find("basis").textContent += " Фильтры каталога · "+initial.applied.join(" · ");
     try {
       action("file").hidden = !navigator.share || !navigator.canShare?.({files:[new File(["1"],"price.txt",{type:"text/plain"})]});
@@ -177,8 +189,12 @@
     if (present.has(initial.category)) find("pcat").value=initial.category;
     find("pquery").value = initial.q || "";
     find("pstock").value = initial.stock || "";
-    find("pchannel").checked=Boolean(initial.channel);
+    find("pchannel").checked=initial.channel ?? !(manual||owner);
     let amount = (owner || manual) ? 3000 : 0, page=0, result;
+    let mode=globalThis.PriceCards ? "card":"text", rendered=0, prepared=null, parts=[];
+    const filename = () => "Market-Pro-"+new Date(Date.now()+10800000).toISOString().slice(0,10);
+    const expired = () => Date.now()>=result.expires || (data.fetchedAt && Date.now()-data.fetchedAt>5*60000);
+    const warn = () => {find("pnote").textContent="Обновите прайс. Время проверки истекло.";};
     const refresh = () => {
       result = build(data,{markup:amount, q:find("pquery").value,category:find("pcat").value,stock:find("pstock").value,channel:find("pchannel").checked});
       page=0;
@@ -190,32 +206,90 @@
       find("pnote").textContent="";
       showPage();
     };
-    function showPage() {
+    async function showPage() {
+      const generation=++rendered;
       const locked=!find("pguard").hidden&&!find("pconfirm").checked;
+      const empty=!result.count||locked;
+      const visual=mode!=="text"&&!empty;
+      const pdf=mode==="pdf";
+      parts=visual ? PriceCards.parts(result,pdf) : result.pages;
+      page=Math.min(page,Math.max(0,parts.length-1));
+      prepared=null;
+      sheet.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mode===mode));
+      find("pvisual").hidden=true;
+      find("ptext").hidden=visual;
       find("ptext").value=locked?"Подтвердите показ закупочных цен ниже.":result.pages[page]||"Нет свежих цен по выбранным условиям.";
       find("ptext").scrollTop=0;
-      find("ppager").hidden=locked||result.pages.length<2;
-      find("ppage").textContent=`Часть ${page+1} из ${result.pages.length}`;
+      find("ppager").hidden=empty||parts.length<2;
+      find("ppage").textContent=`${pdf?"Лист":visual?"Карточка":"Часть"} ${page+1} из ${parts.length}`;
       action("prev").disabled=!page;
-      action("next").disabled=page>=result.pages.length-1;
-      action("send").textContent=result.pages.length>1?"Отправить часть":"Поделиться";
-      for (const op of ["copy","send","txt","csv","file"]) action(op).disabled=!result.count||locked;
+      action("next").disabled=page>=parts.length-1;
+      action("copy").textContent=visual ? (pdf?"Скачать PDF":"Скачать JPG"):"Копировать";
+      action("send").textContent=visual ? (pdf?"Весь PDF":"Отправить") : result.pages.length>1?"Отправить часть":"Поделиться";
+      for (const op of ["copy","send","txt","csv","file"]) action(op).disabled=empty;
+      if (!visual) return;
+      action("send").disabled=action("copy").disabled=true;
+      try {
+        const canvas=find("pvisual");
+        await PriceCards.preview(canvas,result,parts,page,pdf,()=>generation===rendered);
+        if (generation!==rendered) return;
+        canvas.hidden=false;
+        const file=pdf ? null : await PriceCards.imageFile(canvas,filename()+"-"+(page+1));
+        if(generation!==rendered) return;
+        prepared=file;
+        action("send").disabled=action("copy").disabled=false;
+      } catch {
+        if (generation!==rendered) return;
+        mode="text";page=0;find("pnote").textContent="Предпросмотр недоступен. Отправьте текст.";showPage();
+      }
     }
     sheet.oninput=e=>{if(e.target.id==="pconfirm")showPage();else if(e.target.id!=="ptext")refresh()};
     sheet.onclick=async e=>{
       const btn=e.target.closest("button");
       if(!btn||btn.disabled)return;
+      if(btn.dataset.mode){mode=btn.dataset.mode;page=0;find("pnote").textContent="";return showPage()}
       if(btn.hasAttribute("data-amount")){amount=Number(btn.dataset.amount);return refresh()}
       const op=btn.dataset.action;
       if(op==="close" || op==="manual")return sheet.close(op);
       if(op==="prev"||op==="next"){page+=op==="prev"?-1:1;find("pnote").textContent="";return showPage()}
-      if(Date.now()>=result.expires || (data.fetchedAt && Date.now()-data.fetchedAt>5*60000)){
-        find("pnote").textContent="Обновите прайс. Время проверки истекло."; return;
-      }
+      if(expired()) return warn();
       if(!result.count || (!find("pguard").hidden&&!find("pconfirm").checked))return;
       const text=result.pages[page];
       try {
-        const name = "Market-Pro-"+new Date(Date.now()+10800000).toISOString().slice(0,10);
+        const name=filename();
+        if (mode!=="text" && ["send","copy"].includes(op)) {
+          const generation=rendered;
+          if (!prepared && mode==="pdf") {
+            action("send").disabled=action("copy").disabled=true;
+            const update=i=>{
+              if (sheet.isConnected && rendered===generation && !expired()) {
+                find("pnote").textContent=`Готовим PDF · ${i} из ${parts.length}`;
+                return true;
+              }
+              return false;
+            };
+            const pdf=await PriceCards.pdfFile(result,parts,name,update);
+            if(!sheet.isConnected || generation!==rendered)return;
+            action("send").disabled=action("copy").disabled=false;
+            if(expired() || !pdf) return warn();
+            prepared=pdf;
+            find("pnote").textContent="";
+            if(op==="send" && navigator.canShare?.({files:[pdf]})){
+              find("pnote").textContent="PDF готов. Нажмите «Отправить PDF» и выберите чат.";
+              action("send").textContent="Отправить PDF";
+              return;
+            }
+          }
+          if (prepared) {
+            if (op==="send" && navigator.canShare?.({files:[prepared]})){
+              await navigator.share({files:[prepared]});
+              find("pnote").textContent="";return;
+            }
+            PriceCards.save(prepared);
+            find("pnote").textContent="Прикрепите сохранённый файл в MAX.";
+          }
+          return;
+        }
         if(op==="txt"||op==="csv")return download(name+"."+op,op==="txt"?result.text:result.csv);
         if(op==="file"){
           const file=new File(["\ufeff",result.text],name+".txt",{type:"text/plain"});
@@ -227,13 +301,19 @@
         }
         const outcome=op==="send"?await share(text):await navigator.clipboard.writeText(text).then(()=>"copied");
         find("pnote").textContent=outcome==="copied"?"Скопировано. Вставьте в нужный чат.":"";
-      } catch {
+      } catch(error) {
+        if (error.name==="AbortError") return;
+        if (mode!=="text" && ["send","copy"].includes(op)) {
+          action("send").disabled=action("copy").disabled=false;
+          find("pnote").textContent="Скачайте файл или выберите «Текст» для отправки в MAX.";
+          return;
+        }
         find("ptext").focus();find("ptext").select();
         find("pnote").textContent="Текст выделен. Выберите «Копировать».";
       }
     };
     const previous=document.body.style.overflow;
-    sheet.onclose=()=>{document.body.style.overflow=previous;sheet.remove();if(sheet.returnValue==="manual")ownList()};
+    sheet.onclose=()=>{rendered++;document.body.style.overflow=previous;sheet.remove();if(sheet.returnValue==="manual")ownList()};
     document.body.append(sheet);
     refresh();
     sheet.showModal();

@@ -248,7 +248,7 @@ async function refreshMe() {
   const session = state.session;
   const me = await api("/api/me");
   if (session !== state.session) return;
-  if (!me.ok) return clearSession();
+  if (!me.ok) { if (me.code==="auth") return clearSession(); throw Error("Сеанс не обновлён"); }
   state.me = me;
   if (state.favoriteUser !== me.user.id) {
     const data = await api("/api/favorites");
@@ -260,7 +260,7 @@ async function refreshMe() {
 
 function maxGate() {
   const pro = state.entry === "pro";
-  const payload = pro ? "pro" : "sellers";
+  const payload = pro ? "pro" : state.joinProfile ? "profile" : "sellers";
   return `<section class="card empty">${icon("shield")}<h2>Продолжите в MAX</h2>
     <p class="muted">Для создания профиля нужен подтверждённый вход через MAX. Просматривать объявления можно и здесь.</p>
     <div class="choice"><a class="btn" href="${esc(window.MarketMax.marketLink(payload))}">Открыть в MAX</a>
@@ -273,7 +273,7 @@ function homeView() {
     if (state.entry && state.requireMaxAuth && !state.maxTicket) return maxGate();
     if (state.entry === "seller") {
       return `
-        <section class="hero photo entry-hero"><img src="/assets/sell-vivid.jpg" alt=""/><div class="hero-copy"><h1>${state.returnToLot ? "Ваш профиль" : "Продать вещь"}</h1><p>${state.returnToLot ? "Укажите имя и город. После входа вы вернётесь к товару." : "Дальше вы добавите фото, модель и свою цену. Публикация бесплатная."}</p></div></section>
+        <section class="hero photo entry-hero"><img src="/assets/sell-vivid.jpg" alt=""/><div class="hero-copy"><h1>${state.returnToLot || state.joinProfile ? "Ваш профиль" : "Продать вещь"}</h1><p>${state.returnToLot ? "Укажите имя и город. После входа вы вернётесь к товару." : state.joinProfile?"Сохраняйте товары, следите за сделками и публикуйте объявления бесплатно.":"Дальше вы добавите фото, модель и свою цену. Публикация бесплатная."}</p></div></section>
         <div class="card">
           ${state.formError ? `<p class="notice">${esc(state.formError)}</p>` : ""}
           <label class="field">Как к вам обращаться<input id="name" placeholder="Имя" value="${state.regName === null ? maxName : esc(state.regName)}"/></label>
@@ -287,7 +287,7 @@ function homeView() {
     }
     if (state.entry === "pro") {
       return `
-        <section class="hero photo entry-hero"><img src="/assets/shelf-vivid.jpg" alt=""/><div class="hero-copy"><h1>Я скупаю технику</h1><p>Первые 7 дней PRO бесплатно, один раз. Потом 500 ₽ за 30 дней. Автосписаний нет.</p></div></section>
+        <section class="hero photo entry-hero"><img src="/assets/shelf-vivid.jpg" alt=""/><div class="hero-copy"><h1>Я скупаю технику</h1><p>${esc(MarketSubscription.plansText(state.plans))}</p></div></section>
         <div class="card">
           ${state.formError ? `<p class="notice">${esc(state.formError)}</p>` : ""}
           <label class="field">Имя или название магазина<input id="name" placeholder="Скупка Центр" value="${state.regName === null ? maxName : esc(state.regName)}"/></label>
@@ -456,10 +456,11 @@ function guestGateView() {
     <div class="card">
       <p class="eyebrow">Профиль</p>
       <h3>Сохраните профиль в MAX</h3>
-      <p>Сделки, избранное и уведомления появляются после входа. Откройте MARKET PRO из чата с ботом, и профиль сохранится сам.</p>
+      <p>Товары и цены открыты всем. В личном профиле доступны избранное, объявления и сделки. Для магазина или скупки есть бизнес-профиль.</p>
+      <p class="muted">${esc(MarketSubscription.plansText(state.plans))}</p>
       <div class="choice">
         <button class="btn" id="guestBuy">Смотреть биржу</button>
-        <button class="btn ghost" id="entrySeller">Продать технику</button>
+        <button class="btn ghost" id="entrySeller" data-personal="1">Личный профиль</button>
         <button class="btn ghost" id="entryPro">Открыть профиль PRO</button>
       </div>
     </div>
@@ -875,7 +876,7 @@ function tradeView() {
     </div>
     <div class="card">
       <h3>Кто здесь работает</h3>
-      <p class="muted">Частный продавец — бесплатно. Скупщик, перекуп, комиссионка, розница, опт и сервис открывают полку. Первые 7 дней PRO один раз, затем 500 ₽ за 30 дней. BUSINESS — 1490 ₽. Автосписаний нет.</p>
+      <p class="muted">Частный продавец — бесплатно. Скупщик, перекуп, комиссионка, розница, опт и сервис открывают полку. ${esc(MarketSubscription.plansText(state.me?.membership||state.plans))}</p>
       ${state.me ? `<button class="btn" data-view="pro">Тариф PRO</button>` : `<button class="btn" id="entryPro">Открыть полку</button>`}
     </div>`;
 }
@@ -891,7 +892,7 @@ function moreView() {
         <button class="more-item" data-view="trade"><b>Торговля</b><span>Опт, выкуп, обмен, аукционы</span></button>
         <button class="more-item" data-view="shelves"><b>Полки перекупов</b><span>Чужие витрины</span></button>
         <button class="more-item" data-view="buy"><b>Биржа</b><span>Все объявления</span></button>
-        ${seller ? "" : `<button class="more-item" data-view="pro"><b>PRO</b><span>500 ₽ / 30 дней, чек сам не включает</span></button>`}
+        ${seller ? "" : `<button class="more-item" data-view="pro"><b>PRO</b><span>Тариф, оплата и история</span></button>`}
         <button class="more-item" data-view="invite"><b>Приглашения</b><span>Постоянные ссылки</span></button>
         <button class="more-item" data-view="notices"><b>Уведомления</b><span>Сделки, подписка, чаты и заказы</span></button>
         <button class="more-item" data-view="profile"><b>Профиль и сделки</b><span>Город, избранное, поддержка</span></button>
@@ -906,16 +907,9 @@ async function noticesView() {
 }
 
 async function proView() {
-  if (!state.me) return homeView();
-  const notes = await api("/api/notifications");
-  return `
-    <div class="card">
-      <h3>MARKET PRO — 500 ₽ / 30 дней</h3>
-      <p>Сейчас: ${state.me.tariff.trial ? "пробный период" : state.me.tariff.title}. Автосписаний нет.</p>
-      <p class="muted">Витрина, массовая загрузка, заявки, торг, поиск, избранное, уведомления, статистика и сообщество.</p>
-      ${state.me.user.accountType === "seller" ? "<p>Обычному продавцу платить не нужно.</p>" : `<button class="btn" id="payBtn">Счёт PRO 500 ₽</button><button class="btn ghost" id="payBiz">Счёт BUSINESS 1490 ₽</button><div id="invoiceBox"></div>`}
-    </div>
-    <div class="card"><h3>Напоминания</h3>${(notes.items || []).map((n) => `<p>${esc(n.text)}</p>`).join("") || "<p class='muted'>Пока тихо</p>"}</div>`;
+  const sub = await api("/api/subscription");
+  if (!sub.ok) throw Error("Подписка недоступна");
+  return MarketSubscription.personal(state.me, sub, ROLE_TITLE);
 }
 
 async function inviteView() {
@@ -944,16 +938,17 @@ async function profileView() {
   const privateUser = user.accountType === "seller";
   return `
     ${state.notice ? `<p class="notice">${esc(state.notice)}</p>` : ""}
+    ${MarketSubscription.summary(state.me)}
     <div class="card">
       <div class="profile-head"><span>${icon("profile")}</span><div><h2>${esc(user.name)}</h2>
-      <small>${esc([user.city,privateUser ? "Частный продавец" : ROLE_TITLE[user.role],state.me.tariff?.trial && "Пробный PRO"].filter(Boolean).join(" · "))}</small></div></div>
+      <small>${esc([user.city,privateUser ? "Личный профиль" : ROLE_TITLE[user.role]].filter(Boolean).join(" · "))}</small></div></div>
       <div class="more-list">
         <button class="more-item" data-view="shelves"><b>Полки</b><span>Витрины и подписки</span></button>
         <button class="more-item" data-view="shop"><b>Моя витрина</b><span>Ваши товары и остатки</span></button>
-        ${privateUser ? "" : `<button class="more-item" data-view="pro"><b>Подписка</b><span>PRO · 500 ₽ за 30 дней после подтверждения</span></button>`}
+        <button class="more-item" data-view="retailOrders"><b>Мои заказы</b><span>Заявки на новую технику</span></button>
         <button class="more-item" data-view="invite"><b>Приглашения</b><span>Ссылка, QR и бонус после оплаты</span></button>
         <button class="more-item" data-view="notices"><b>Уведомления</b><span>Сделки, подписка, чаты и заказы</span></button>
-        ${state.me.user.platformRole === "SUPER_OWNER" ? `<a class="more-item" href="/owner"><b>Кабинет владельца</b><span>Платежи, развитие и модерация</span></a>` : ""}
+        <button class="more-item" id="homePrices"><b>Прайс</b><span>Отправить карточку или PDF</span></button>
       </div>
     </div>
     <div class="card"><h3>Избранное</h3>${lotCards(favorites.items, "Нажмите на сердце в карточке товара, чтобы сохранить его здесь.")}</div>
@@ -1081,6 +1076,7 @@ function goBack() {
     return render(state.lotScroll);
   }
   if (state.view === "chats" && (state.chatId || state.community)) return navigate("chats");
+  if (["pro","payments","owner"].includes(state.view)) return navigate("profile");
   if (state.view === "shelf") return navigate("shelves");
   if (state.view === "retailOrder") return navigate("retailItem");
   if (state.view.startsWith("retail") && state.view !== "retail") return navigate("retail");
@@ -1135,6 +1131,9 @@ async function render(scroll = 0) {
 }
 
 async function pageContent() {
+  if (!state.me && (["profile","shop","pro","invite","trade"].includes(state.view) || state.entry==="pro")) {
+    state.plans=await api("/api/plans");
+  }
   if (state.view === "home") {
     if (!state.entry) {
       const home = await api("/api/home");
@@ -1174,17 +1173,13 @@ async function pageContent() {
   return (views[state.view] || guestGateView)();
 }
 
-function ownerAppView() {
-  if (state.me?.user?.platformRole !== "SUPER_OWNER") return homeView();
-  return `
-    <div class="card">
-      <h3>Кабинет владельца</h3>
-      <p>Здесь платежи, модерация и приглашения.</p>
-      <div class="choice">
-        <a class="btn" href="/owner">Открыть кабинет</a>
-      </div>
-      <p class="muted">Подписку включайте только после поступления денег. Чек сам её не включает.</p>
-    </div>`;
+async function ownerAppView() {
+  if (!state.me?.manage) return state.me ? profileView() : guestGateView();
+  const data = await api("/api/payments");
+  if (!data.ok) throw Error("Войдите через MAX.");
+  return `<div class="sub-line"><button class="sub-link" data-view="profile">← Профиль</button><a href="/owner">Управление</a></div>
+    ${MarketSubscription.desk(data)}
+    <button class="btn" id="ownerShareList">Прайс для клиентов</button>`;
 }
 
 document.getElementById("nav").onclick = e => {
@@ -1342,6 +1337,8 @@ async function share(text, link) {
 
 async function onAction(t) {
   dismissToast();
+  if (t.dataset.sub) return MarketSubscription.handle(t,{api,refresh:()=>render(),notify:toast});
+  if (t.id==="ownerShareList" && state.me?.manage) return pricePreview(true);
   if (["newFilters","homePrices","retailPrices","applyRetail","refreshRetail","clearRetail","retailReset","resetNew"].includes(t.id)
      || t.dataset.page || t.hasAttribute("data-retailstock") || t.dataset.shareproduct) return onRetailAction(t);
   if (t.id === "retry") return render();
@@ -1365,10 +1362,13 @@ async function onAction(t) {
     return startSearch();
   }
   if (t.id === "guestBuy") return startSearch();
+  if (t.id==="entryPro" && state.me?.user?.accountType==="seller") return navigate("pro");
   if (t.id === "entrySeller" || t.id === "entryPro" || t.id === "joinLot") {
     state.formError = "";
     state.notice = "";
     state.returnToLot = t.id === "joinLot";
+    state.joinProfile = !!t.dataset.personal;
+    state.joinForPlan = state.view==="pro"||state.view==="profile";
     state.entry = t.id === "entryPro" || t.dataset.kind === "pro" ? "pro" : "seller";
     state.view = "home";
     return render();
@@ -1513,8 +1513,10 @@ async function onAction(t) {
     state.entry = "";
     state.maxTicket = "";
     if (state.returnToLot) return navigate("lot");
-    notice(t.id === "regSeller" ? "Можно бесплатно подать объявление." : "Профиль создан. Пробный PRO на 7 дней включается один раз.");
-    state.view = t.id === "regSeller" ? "add" : "shop";
+    notice("Профиль создан.");
+    state.view = t.id === "regSeller" ? (state.joinProfile?"profile":"add") : (state.joinForPlan?"pro":"shop");
+    state.joinForPlan=false;
+    state.joinProfile=false;
     return render();
   }
   if (t.id === "voiceBtn") {
@@ -1765,21 +1767,6 @@ async function onAction(t) {
     const result = await api("/api/complaint", { method: "POST", body: JSON.stringify({ listingId: t.dataset.complain, reason }) });
     alert(result.ok ? "Жалоба принята. Автоматической блокировки нет." : result.message);
   }
-  if (t.id === "payBtn" || t.id === "payBiz") {
-    const result = await api("/api/invoice", { method: "POST", body: JSON.stringify({ tariff: t.id === "payBiz" ? "BUSINESS" : "PRO" }) });
-    if (!result.ok) return alert(result.message);
-    document.getElementById("invoiceBox").innerHTML = `
-      <p>Счёт ${result.invoice.number}: <b>${result.invoice.amountRub} ₽</b></p>
-      <p>Назначение: ${result.invoice.purpose}</p>
-      <p>${result.bank.recipient}<br>р/с ${result.bank.account}<br>БИК ${result.bank.bik}</p>
-      <p class="notice">${result.warning}</p>
-      <label class="field">Текст чека или номер операции<textarea id="receiptText"></textarea></label>
-      <button class="btn" id="receiptBtn">Отправить на проверку</button>`;
-    document.getElementById("receiptBtn").onclick = async () => {
-      const rec = await api("/api/receipt", { method: "POST", body: JSON.stringify({ invoiceId: result.invoice.id, receiptText: document.getElementById("receiptText").value }) });
-      alert(rec.ok ? "Чек принят в очередь. Подписка ещё не активна." : rec.message);
-    };
-  }
   if (t.dataset.sold) {
     await api("/api/sold", { method: "POST", body: JSON.stringify({ listingId: t.dataset.sold }) });
     return render();
@@ -1842,6 +1829,7 @@ function applyLaunch(payload) {
   const join = String(payload || "").toLowerCase().split(/[^a-z]/)[0];
   if (join === "sellers" || join === "customers") state.entry = "seller";
   if (join === "buyers" || join === "suppliers" || join === "pro") state.entry = "pro";
+  if (join === "profile" || join === "subscribe") { state.entry=""; state.view=join==="profile" ? "profile" : "pro"; }
   if (join === "prices") { state.view = "retail"; state.openPrices = true; }
   if (join === "market") {
     state.entry = "";

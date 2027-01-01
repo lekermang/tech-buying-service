@@ -21,7 +21,9 @@ export function isProfessionalListing(state, listing) {
 }
 
 export function hasPaidAccess(state, user, now = Date.now()) {
-  if (!user || isPrivateSeller(user)) return false;
+  if (!user || ["banned","banned_temp","review_ban"].includes(user.status)) return false;
+  if (user.maxUserId && Number(user.maxUserId)===Number(state.settings.superOwnerMaxUserId)) return true;
+  if (isPrivateSeller(user)) return false;
   return paidNow(user, now);
 }
 

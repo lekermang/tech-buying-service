@@ -29,11 +29,12 @@ async function render() {
   const retail = await api("/api/owner/retail");
   const maxNotes = await api("/api/owner/max-notices");
   const team = data.team || { employees: [], assistants: [], tasks: [] };
-  const empOpts = team.employees.map((e) => `<option value="employee:${e.id}">${e.name}</option>`).join("");
-  const asOpts = team.assistants.map((a) => `<option value="assistant:${a.id}">${a.name}</option>`).join("");
-  const empPick = team.employees.map((e) => `<option value="${e.id}">${e.name}</option>`).join("");
+  const empOpts = team.employees.map((e) => `<option value="employee:${e.id}">${esc(e.name)}</option>`).join("");
+  const asOpts = team.assistants.map((a) => `<option value="assistant:${a.id}">${esc(a.name)}</option>`).join("");
+  const empPick = team.employees.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join("");
   box.innerHTML = `
     <section class="hero"><div class="hero-copy"><h1>Кабинет владельца</h1><p>Платежи подтверждайте только после поступления денег. Чек сам подписку не включает.</p></div></section>
+    ${MarketSubscription.desk(data.payments,true)}
     <section class="card price-panel">
       <div class="owner-top"><h2>Новая техника</h2><strong>${retail.catalog || 0}</strong></div>
       <p>Прайс поставщика · ${esc(MarketPrices.date(retail.lastPriceUpdate))}<br>Устаревших цен · ${retail.expired || 0}</p>
@@ -53,9 +54,7 @@ async function render() {
         <button class="btn ghost" id="retailMonitor">Проверить доступность</button>
       </details>
       <details><summary>Наценка на витрине и история</summary>
-        <p>Эта настройка меняет цены для покупателей. Для разовой отправки используйте «Собрать прайс».</p>
-        <label class="field">Общая наценка, ₽<input type="number" min="0" inputmode="numeric" id="retailMarkup" value="${esc(retail.settings?.markupRub ?? 3000)}"></label>
-        <button class="btn ghost" id="retailSaveMarkup">Пересчитать витрину</button>
+        <p>Публичная цена рассчитывается от закупки плюс 3 000 ₽. Для отдельной отправки выберите другую наценку в «Собрать прайс».</p>
         ${(retail.importReports || []).slice(0,5).map(r=>`<p>${esc(MarketPrices.date(r.at))} · Добавлено ${r.added} · Изменено ${r.changed??r.updated} · Пропущено ${r.skipped||0}</p>`).join("")}
       </details>
       <details><summary>Продвижение канала MAX</summary>
@@ -122,7 +121,7 @@ async function render() {
       ${(sync.log || []).slice(0, 12).map((item) => `<p>${esc(item.at)} · ${esc(item.action)} · ${esc(item.externalId || item.source || "")}</p>`).join("") || "<p class='muted'>Записей пока нет.</p>"}
     </div>
     <div class="card"><h3>Приоритетный выкуп</h3>
-      ${(data.interesting || data.priority || []).map((lot) => `<p>${lot.title} · ${lot.price} ₽
+      ${(data.interesting || data.priority || []).map((lot) => `<p>${esc(lot.title)} · ${esc(lot.price)} ₽
         <button class="btn" data-buy="${lot.id}">Покупаю</button>
         <button class="btn ghost" data-skip="${lot.id}">На биржу</button></p>`).join("") || "<p class='muted'>Нет интересных лотов</p>"}
     </div>
@@ -133,14 +132,14 @@ async function render() {
       ${(maxNotes.last || []).map((item) => `<p>${esc(item.createdAt)} · ${esc(item.type || "событие")} · ${esc(item.status)}<br><span class="muted">${esc(item.text)}${item.error ? ` · ${esc(item.error)}` : ""}</span></p>`).join("") || "<p class='muted'>Отправок ещё не было.</p>"}
       <button class="btn" id="maxTest">Проверить доставку мне в MAX</button>
     </div>
-    <div class="card"><h3>SUPER_OWNER</h3>
+    <div class="card"><h3>Владелец в MAX</h3>
       <p>${data.settings?.superOwnerMaxUserId ? "Владелец закреплён. Повторно закреплять не нужно." : "Ещё не закреплён. Нужен вход владельца через MAX."}</p>
-      ${data.settings?.superOwnerMaxUserId ? "" : `${(data.maxLogins || []).map((item) => `<p>${item.name || "MAX"} · ${item.maxUserId} <button class="btn" data-bind="${item.maxUserId}">Закрепить</button></p>`).join("") || "<p class='muted'>Подтверждённых входов MAX пока нет.</p>"}
+      ${data.settings?.superOwnerMaxUserId ? "" : `${(data.maxLogins || []).map((item) => `<p>${esc(item.name || "MAX")} · ${esc(item.maxUserId)} <button class="btn" data-bind="${esc(item.maxUserId)}">Закрепить</button></p>`).join("") || "<p class='muted'>Подтверждённых входов MAX пока нет.</p>"}
       <label class="field">initData Mini App<textarea id="ownerInit" rows="3" placeholder="Вставьте initData после входа в MAX"></textarea></label>
       <button class="btn" id="bindSuper">Закрепить SUPER_OWNER</button>`}
     </div>
     <div class="card"><h3>Постоянные приглашения</h3>
-      ${(invites.invites || []).map((item) => `<p><b>${item.title}</b><br>${item.startapp}<br>${item.web || ""}<br><button class="btn ghost" data-copy="${esc(item.startapp)}">Скопировать</button></p>`).join("")}
+      ${(invites.invites || []).map((item) => `<p><b>${esc(item.title)}</b><br>${esc(item.startapp)}<br>${esc(item.web || "")}<br><button class="btn ghost" data-copy="${esc(item.startapp)}">Скопировать</button></p>`).join("")}
     </div>
     <div class="card"><h3>Бесплатное продвижение</h3>
       <p class="muted">Сначала продавцы, потом перекупы. Рассылок нет. Пост в канал публикуйте сами, пока бот не администратор канала.</p>
@@ -148,18 +147,13 @@ async function render() {
       ${(promo.posts || []).map((item) => `<p><b>${esc(item.title)}</b><br>${esc(item.text).replaceAll("\n", "<br>")}<br><button class="btn ghost" data-copy="${esc(item.text)}">Скопировать пост</button></p>`).join("")}
       ${(promo.week || []).map((item) => `<p><b>${esc(item.day)}</b> · ${esc(item.action)}</p>`).join("")}
     </div>
-    <div class="card"><h3>Платежи</h3>
-      ${(data.paymentsPending || []).map((inv) => `<p>${inv.number} · ${inv.amountRub} ₽ · ${inv.status}
-        <button class="btn" data-pay="${inv.id}">Подтвердить</button>
-        <button class="btn ghost" data-rej="${inv.id}">Отклонить</button></p>`).join("") || "<p class='muted'>Очередь пуста</p>"}
-    </div>
     <div class="card tone-3">
       <h3>Сотрудники</h3>
       <label class="field">Имя<input id="empName" placeholder="Менеджер Анна"/></label>
       <label class="field">Роль<input id="empRole" placeholder="Закупки"/></label>
       <label class="field">Права<select id="empStaffRole"><option value="moderator">Модератор</option><option value="operator">Оператор</option><option value="admin">Администратор</option></select></label>
       <button class="btn" id="addEmp">Добавить сотрудника</button>
-      ${(team.employees || []).map((e) => `<p>${e.name} · ${e.role} · код ${e.accessCode}</p>`).join("") || "<p class='muted'>Сотрудников нет</p>"}
+      ${(team.employees || []).map((e) => `<p>${esc(e.name)} · ${esc(e.role)} · код ${e.accessCode}</p>`).join("") || "<p class='muted'>Сотрудников нет</p>"}
     </div>
     <div class="card tone-1">
       <h3>Помощники сотрудников</h3>
@@ -167,7 +161,7 @@ async function render() {
       <label class="field">Имя помощника<input id="asName" placeholder="Помощник Игорь"/></label>
       <label class="field">Навык<input id="asSkill" placeholder="Фото и карточки"/></label>
       <button class="btn" id="addAs">Добавить помощника</button>
-      ${(team.assistants || []).map((a) => `<p>${a.name} · ${a.skill} · код ${a.accessCode}</p>`).join("") || "<p class='muted'>Помощников нет</p>"}
+      ${(team.assistants || []).map((a) => `<p>${esc(a.name)} · ${esc(a.skill)} · код ${a.accessCode}</p>`).join("") || "<p class='muted'>Помощников нет</p>"}
     </div>
     <div class="card tone-2">
       <h3>Задачи</h3>
@@ -180,7 +174,7 @@ async function render() {
       </label>
       <label class="field">Приоритет<select id="taskPri"><option value="normal">Обычный</option><option value="high">Высокий</option><option value="low">Низкий</option></select></label>
       <button class="btn" id="addTask">Поставить задачу</button>
-      ${(team.tasks || []).map((t) => `<p class="task ${t.priority} ${t.status === "done" ? "done" : ""}">${t.title} · ${t.status}
+      ${(team.tasks || []).map((t) => `<p class="task ${t.priority} ${t.status === "done" ? "done" : ""}">${esc(t.title)} · ${t.status}
         <button class="btn ghost" data-done="${t.id}">Готово</button></p>`).join("") || "<p class='muted'>Задач нет</p>"}
       <p class="muted">Сотрудники и помощники открывают задачи на <a href="/staff">/staff</a> по своему коду. Сотрудник может сам поставить задачу своему помощнику.</p>
     </div>
@@ -190,7 +184,7 @@ async function render() {
       ${(data.appeals || []).map((a) => `<p>Апелляция: ${esc(a.text)} · ${esc(a.status)}</p>`).join("")}
     </div>
     <div class="card tone-4"><h3>Контроль качества</h3>
-      ${(data.quality || []).map((q) => `<p>${q.code} · ${q.createdAt}</p>`).join("") || "<p class='muted'>Реальных ошибок в журнале нет</p>"}
+      ${(data.quality || []).map((q) => `<p>${esc(q.code)} · ${q.createdAt}</p>`).join("") || "<p class='muted'>Реальных ошибок в журнале нет</p>"}
       <p class="muted">Подозрительные: ${(data.suspicious || []).length} · заблокированные: ${(data.banned || []).length} · клики рефералов: ${data.referralClicks || 0}</p>
     </div>
     <div class="card"><h3>Цена и сроки</h3>
@@ -209,7 +203,7 @@ async function render() {
       <label class="field">Сумма<input id="expAmount" placeholder="0"/></label>
       <label class="field">Заметка<input id="expNote" placeholder="Реклама"/></label>
       <button class="btn" id="addExp">Записать расход</button>
-      ${(data.expenses || []).map((e) => `<p>${e.amountRub} ₽ · ${e.note}</p>`).join("") || "<p class='muted'>Расходов нет</p>"}
+      ${(data.expenses || []).map((e) => `<p>${e.amountRub} ₽ · ${esc(e.note)}</p>`).join("") || "<p class='muted'>Расходов нет</p>"}
     </div>
     <div class="card"><h3>Ежедневный отчёт</h3>
       <p>Выручка ${data.daily?.revenueSubscriptions || 0} ₽ · расход ${data.daily?.expensesRub || 0} ₽ · платежи на проверке ${data.daily?.pendingPayments || 0} · споры ${data.daily?.disputes || 0}</p>
@@ -219,7 +213,7 @@ async function render() {
       <label class="field">Название<input id="leadName" placeholder="Скупка Тула"/></label>
       <label class="field">Город<input id="leadCity" placeholder="Тула"/></label>
       <button class="btn" id="addLead">Добавить найденного партнёра</button>
-      ${(data.marketingLeads || []).map((l) => `<p>${l.name} · ${l.city} · ${l.status} · согласие: ${l.consent ? "да" : "нет"}
+      ${(data.marketingLeads || []).map((l) => `<p>${esc(l.name)} · ${esc(l.city)} · ${esc(l.status)} · согласие: ${l.consent ? "да" : "нет"}
         <button class="btn ghost" data-consent="${l.id}">Согласие получено</button>
         <button class="btn ghost" data-invite="${l.id}">Отметить приглашение</button></p>`).join("") || "<p class='muted'>Список пуст</p>"}
     </div>
@@ -227,7 +221,7 @@ async function render() {
       <label class="field">Вопрос<input id="kbQ" placeholder="Как оплатить PRO?"/></label>
       <label class="field">Ответ<input id="kbA" placeholder="Счёт, перевод, проверка владельцем"/></label>
       <button class="btn" id="saveKb">Сохранить ответ</button>
-      ${(data.knowledge || []).map((k) => `<p><b>${k.q}</b> — ${k.a}</p>`).join("")}
+      ${(data.knowledge || []).map((k) => `<p><b>${esc(k.q)}</b> — ${esc(k.a)}</p>`).join("")}
     </div>
     <div class="card"><h3>Модерация</h3>
       <label class="field">ID пользователя<input id="modUser" placeholder="usr_..."/></label>
@@ -261,14 +255,19 @@ box.addEventListener("input", e => {
 });
 box.onclick = async (e) => {
   const t = e.target.closest("button") || e.target;
+  if (t.dataset.sub) {
+    t.disabled=true;
+    try { await MarketSubscription.handle(t,{api,refresh:render,ownerConsole:true,notify:alert}); }
+    catch { alert("Нет связи. Обновите список перед повтором."); }
+    finally { t.disabled=false; }
+    return;
+  }
   if (t.dataset.buy) await api("/api/owner/buyout", { method: "POST", body: JSON.stringify({ listingId: t.dataset.buy, action: "buy" }) });
   if (t.dataset.skip) await api("/api/owner/buyout", { method: "POST", body: JSON.stringify({ listingId: t.dataset.skip, action: "publish" }) });
-  if (t.dataset.pay) await api("/api/owner/invoice", { method: "POST", body: JSON.stringify({ invoiceId: t.dataset.pay, action: "confirm" }) });
-  if (t.dataset.rej) await api("/api/owner/invoice", { method: "POST", body: JSON.stringify({ invoiceId: t.dataset.rej, action: "reject" }) });
   if (t.dataset.done) await api("/api/owner/task", { method: "POST", body: JSON.stringify({ taskId: t.dataset.done, status: "done" }) });
   if (t.id === "addEmp") await api("/api/owner/employee", { method: "POST", body: JSON.stringify({ name: document.getElementById("empName").value, role: document.getElementById("empRole").value, staffRole: document.getElementById("empStaffRole").value }) });
   if (t.id === "saveSettings") {
-    await api("/api/owner/settings", { method: "POST", body: JSON.stringify({
+    const result = await api("/api/owner/settings", { method: "POST", body: JSON.stringify({
       proDays: Number(document.getElementById("proDays").value),
       trialDays: Number(document.getElementById("trialDays").value),
       tariffs: {
@@ -277,6 +276,7 @@ box.onclick = async (e) => {
       },
       promo: { active: Boolean(document.getElementById("promoPrice").value), priceRub: Number(document.getElementById("promoPrice").value || 0), title: "Акция" },
     }) });
+    if (!result.ok) return alert(result.message || "Тариф не сохранён.");
   }
   if (t.id === "addExp") await api("/api/owner/expense", { method: "POST", body: JSON.stringify({ amountRub: document.getElementById("expAmount").value, note: document.getElementById("expNote").value }) });
   if (t.id === "addLead") await api("/api/owner/lead", { method: "POST", body: JSON.stringify({ name: document.getElementById("leadName").value, city: document.getElementById("leadCity").value }) });
@@ -294,6 +294,7 @@ box.onclick = async (e) => {
     if (!result.ok) alert(result.message);
   }
   if (t.dataset.bind) {
+    if (!confirm("Закрепить права владельца за этим MAX ID? Проверьте номер профиля. Это даст доступ к подтверждению платежей.")) return;
     const bound = await api("/api/owner/bind-super", { method: "POST", body: JSON.stringify({ maxUserId: Number(t.dataset.bind) }) });
     alert(bound.ok ? "SUPER_OWNER закреплён." : bound.message || bound.code || "Не удалось закрепить.");
     return render();
@@ -303,7 +304,7 @@ box.onclick = async (e) => {
     alert(bound.ok ? "SUPER_OWNER закреплён." : bound.message || bound.code || "Не удалось закрепить.");
     return render();
   }
-  if (["ownerPrices","ownerChannel","retailPreview","retailImport","retailSaveMarkup","fetchFeed"].includes(t.id)) {
+  if (["ownerPrices","ownerChannel","retailPreview","retailImport","fetchFeed"].includes(t.id)) {
     const status = document.getElementById("deskStatus");
     t.disabled = true;
     try {
@@ -312,14 +313,6 @@ box.onclick = async (e) => {
         const data = await api(post ? "/api/retail/prices" : "/api/owner/retail/prices");
         if (!data.ok) return login();
         return MarketPrices.show({...data, fetchedAt:Date.now()}, {channel:post});
-      }
-      if (t.id === "retailSaveMarkup") {
-        const value = document.getElementById("retailMarkup").value.trim();
-        if (!/^\d{1,7}$/.test(value)) return alert("Введите наценку целыми рублями.");
-        if (!confirm(`Применить наценку ${value} ₽ к закупочным ценам на витрине? Индивидуальные правила сохранятся.`)) return;
-        const result = await api("/api/owner/retail/settings", {method:"POST",body:JSON.stringify({markupRub:Number(value)})});
-        if (!result.ok) return alert(result.message || "Наценка не сохранена.");
-        return render();
       }
       if (t.id === "fetchFeed") {
         const result = await api("/api/owner/retail/refresh",{method:"POST",body:"{}"});
