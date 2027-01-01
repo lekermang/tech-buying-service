@@ -22,6 +22,7 @@ function login() {
 async function render() {
   const data = await api("/api/owner/dashboard");
   if (!data.ok) return login();
+  const questions=await api("/api/owner/questions");
   const invites = await api("/api/owner/invites");
   const promo = await api("/api/owner/promo-kit");
   const growth = await api("/api/owner/development");
@@ -34,6 +35,9 @@ async function render() {
   const empPick = team.employees.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join("");
   box.innerHTML = `
     <section class="hero"><div class="hero-copy"><h1>Кабинет владельца</h1><p>Платежи подтверждайте только после поступления денег. Чек сам подписку не включает.</p></div></section>
+    <details class="card"><summary>Личные вопросы клиентов · ${(questions.items||[]).filter(r=>!r.reply).length} без ответа</summary>
+      ${(questions.items||[]).map(r=>`<article><p><b>${esc(r.topic)}</b> · ${new Date(r.at).toLocaleDateString("ru-RU")}</p>
+      <p>${esc(r.text)}</p>${r.reply?`<p>Ответ · ${esc(r.reply)}</p>`:`<label class="field">Ответ клиенту<textarea id="ans_${esc(r.id)}" maxlength="450"></textarea></label><button class="btn" data-answer="${esc(r.id)}">Ответить лично</button>`}</article>`).join("")||"Пока вопросов нет"}</details>
     ${MarketSubscription.desk(data.payments,true)}
     <section class="card price-panel">
       <div class="owner-top"><h2>Новая техника</h2><strong>${retail.catalog || 0}</strong></div>
@@ -255,6 +259,18 @@ box.addEventListener("input", e => {
 });
 box.onclick = async (e) => {
   const t = e.target.closest("button") || e.target;
+  if(t.dataset.answer) {
+    const id=t.dataset.answer;
+    const text=document.getElementById("ans_"+id).value;
+    if(!text.trim())return alert("Добавьте ответ");
+    t.disabled=true;
+    try{
+      const answer=await api("/api/owner/questions",{method:"POST",body:JSON.stringify({id,text})});
+      if(!answer.ok)return alert(answer.message||"Не удалось отправить ответ");
+      await render();
+    } finally {t.disabled=false;}
+    return;
+  }
   if (t.dataset.sub) {
     t.disabled=true;
     try { await MarketSubscription.handle(t,{api,refresh:render,ownerConsole:true,notify:alert}); }

@@ -57,6 +57,7 @@ export function publicSafeListing(state, listing, viewer = null) {
     title: listing.title,
     model: listing.model || "",
     category: listing.category || "",
+    ...(listing.category==="auto" && listing.motor ? {motor:listing.motor,description:listing.raw||""} : {}),
     storageGb: listing.storageGb || null,
     battery: listing.battery || "",
     price: listing.price,

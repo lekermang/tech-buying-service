@@ -13,6 +13,8 @@ export function marketKeyboard(baseUrl) {
   const rows = [
     [app("Новая техника","shop"), app("Прайс","prices")],
     [app("Биржа","market"), app("Продать","sellers")],
+    [app("Авто и запчасти","auto"),app("Вопрос владельцу","ask")],
+    [{type:"link",text:"Чат MARKET PRO",url:"https://max.ru/join/cLt5iEemYriST-4Nlqfsjr-vz2z8mVgGGm9n720K9tg"}],
     [app("Мой кабинет","profile"),app("Подписка","subscribe")],
     [app("Для бизнеса","pro"), { type: "link", text: "Канал MAX", url: CHANNEL }],
     [{ type: "callback", text: "Как разместить", payload: "mp:add" }, { type: "callback", text: "Условия PRO", payload: "mp:pay" }],
@@ -42,7 +44,7 @@ export async function handleMarketUpdate(state, update, { token, publicBaseUrl }
   }
   if (type === "bot_started") {
     const payload = String(update.payload || "");
-    if (["shop","prices","pro","sellers","buyers","suppliers","customers","profile","subscribe"].includes(payload) || payload.startsWith("ref_") || payload.startsWith("market") || payload.startsWith("mp_")) {
+    if (["auto","autosell","ask","shop","prices","pro","sellers","buyers","suppliers","customers","profile","subscribe"].includes(payload) || payload.startsWith("ref_") || payload.startsWith("market") || payload.startsWith("mp_")) {
       const chatId = update.chat_id;
       await sendMaxMessage(
         token,
@@ -59,6 +61,10 @@ export async function handleMarketUpdate(state, update, { token, publicBaseUrl }
   const chatId = msg?.recipient?.chat_id || update.chat_id;
   const group = ["chat","channel","group"].includes(String(msg.recipient?.chat_type || "").toLowerCase());
   if (!text || sender.is_bot || (group && !text.startsWith("/"))) return { handled: false };
+  if(!group && /^(?:\/?auto|авто|запчасти|\/?ask|вопрос владельцу)$/iu.test(text)){
+    await sendMaxMessage(token,chatId,"Выберите раздел. Объявления размещайте на бирже, а личный вопрос отправьте владельцу.",marketKeyboard(publicBaseUrl));
+    return {handled:true};
+  }
   if (/^(?:\/(?:prices?|price_list|прайс|shop|new)|прайс|новая техника)$/iu.test(text)) {
     await sendMaxMessage(token, chatId,
       "**Новая техника · Калуга**\n\nВ «Прайсе» выберите модели и поделитесь подборкой с ценами в виде открытки или PDF. В каталоге можно уточнить наличие и оставить заявку без предоплаты.",

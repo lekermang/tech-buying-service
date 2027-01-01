@@ -1,3 +1,4 @@
+import { blockedMessage } from "./motors.mjs";
 import { audit } from "./store.mjs";
 import { makeId, nowIso } from "./ids.mjs";
 import { isSuperOwner, publicListing, searchListings, tariffOf } from "./market.mjs";
@@ -15,6 +16,7 @@ export const CATEGORIES = [
   { id: "consoles", title: "Игровые приставки" },
   { id: "electronics", title: "Техника" },
   { id: "jewelry", title: "Украшения" },
+  { id: "auto", title: "Авто и запчасти" },
   { id: "other", title: "Другие законные товары" },
 ];
 
@@ -156,6 +158,7 @@ export function openListingChat(state, user, listingId) {
 }
 
 export function postChatMessage(state, user, chatId, text) {
+  if (!user || user.status==="banned_temp") return fail("auth","Требуется активный профиль.");
   const chat = (state.chats || {})[chatId];
   if (!chat) return fail("not_found", "Чат не найден.");
   if (user.id !== chat.sellerId && user.id !== chat.buyerId) return fail("forbidden", "Нет доступа к чату.");
@@ -163,14 +166,8 @@ export function postChatMessage(state, user, chatId, text) {
   const body = String(text || "").trim();
   if (!body) return fail("empty", "Введите сообщение.");
   if (rateHit(state, user.id, "chat", 30, 3600000)) return fail("spam", "Слишком много сообщений.");
-  if (/(https?:\/\/|t\.me\/|wa\.me\/)/i.test(body) && !/max\.ru|skypka24\.com/i.test(body)) {
-    return fail("ads", "Посторонняя реклама и внешние ссылки в чате запрещены.");
-  }
-  const listing = state.listings[chat.listingId];
-  const shared = listing && (listing.contactShare || []).includes(chat.buyerId);
-  if (!shared && /(\+7|8)\s*\(?\d{3}\)?[\s-]?\d{3}/.test(body) && user.id === chat.sellerId) {
-    return fail("phone_hidden", "Телефон откроется покупателю только после вашего согласия.");
-  }
+  const reason=blockedMessage(body);
+  if (reason) return fail(reason==="contact" ? "phone_hidden" : "ads", "Не отправляйте ссылки, рекламу, контакты, адреса или VIN. Обсуждайте только товар.");
   chat.messages.push({ id: makeId("msg"), userId: user.id, text: body.slice(0, 1000), createdAt: nowIso() });
   const peer = user.id === chat.sellerId ? chat.buyerId : chat.sellerId;
   notify(state, peer, "chat", `Новое сообщение по объявлению`, { chatId: chat.id, listingId: chat.listingId });
@@ -253,22 +250,8 @@ function moderateCommunityText(state, user, text) {
   if (/(продам|куплю).{0,40}\d{4,}/i.test(body)) {
     return { action: "card", code: "card_required", message: "Объявления размещаются карточками на бирже. Чат нужен для обсуждения." };
   }
-  const links = body.match(/https?:\/\/[^\s]+/gi) || [];
-  const allowed = state.settings.allowedLinkHosts || ["max.ru", "skypka24.com"];
-  for (const link of links) {
-    let host = "";
-    try {
-      host = new URL(link).hostname.replace(/^www\./, "");
-    } catch {
-      return { action: "warn", code: "bad_link", message: "Ссылка не распознана." };
-    }
-    if (!allowed.some((item) => host === item || host.endsWith(`.${item}`))) {
-      return { action: "warn", code: "ad_link", message: "Сторонние ссылки и реклама в сообществах запрещены." };
-    }
-  }
-  if (/(авито|youla|юла|циан|конкурент)/i.test(body) && /(реклам|переход|подпиш)/i.test(body)) {
-    return { action: "warn", code: "competitor_ad", message: "Реклама сторонних площадок запрещена." };
-  }
+  const reason=blockedMessage(body);
+  if(reason) return { action:"warn",code:reason==="link"?"ad_link":reason,message:"Ссылки, реклама, телефоны, адреса и VIN в сообществах запрещены." };
   return { action: "allow" };
 }
 

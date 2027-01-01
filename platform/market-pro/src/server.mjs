@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicUser, validateMaxInitData, verifyMaxContact } from "./auth.mjs";
 import { billView, membership, ownerPayments, changeTransfer, plans, cancelBill } from "./subscriptions.mjs";
+import { motorFeed, privateDesk } from "./motors.mjs";
 import { readListingPrice } from "./parser.mjs";
 import { clientIp, createRateLimiter, normalizePhotos, safeEqual, securityHeaders } from "./security.mjs";
 import { handleMarketUpdate } from "./bot.mjs";
@@ -243,6 +244,8 @@ export function createMarketServer({
       if (req.method === "POST" && limitPost(`post:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много запросов." });
       const pages = {
         "/": "/index.html",
+        "/auto": "/index.html",
+        "/ask": "/index.html",
         "/owner": "/owner.html",
         "/staff": "/staff.html",
         "/promo": "/promo.html",
@@ -284,7 +287,7 @@ export function createMarketServer({
             retailUpdatedAt: state.retail?.suppliers?.danel?.lastUpdate || null,
           };
         });
-        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
+        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.34", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
       }
       if (req.method === "GET" && url.pathname === "/api/meta") {
         return send(res, 200, { ok: true, roles: ROLES, categories: CATEGORIES, botLink: "https://max.ru/id402810962699_bot", miniAppConnected: Boolean(publicBaseUrl), requireMaxAuth });
@@ -381,8 +384,8 @@ export function createMarketServer({
         const body = await readBody(req);
         const result = await withState((state) => {
           const user = sessionUser(state, bearer(req));
-          const draft = createDraftFromText(state, user, body.text, { source: body.source || "text", photos: body.photos || [], condition: body.condition, defects: body.defects, kit: body.kit, price: readListingPrice(body.price) || undefined, city: body.city, category: body.category, single: body.single === true });
-          return draft.ok ? { ...draft, assist: assistDraft(body.text, body) } : draft;
+          const draft = createDraftFromText(state, user, body.text, { source: body.source || "text", photos: body.photos || [], condition: body.condition, defects: body.defects, kit: body.kit, motor:body.motor, price: body.motor ? body.price : readListingPrice(body.price) || undefined, city: body.city, category: body.category, single: body.single === true });
+          return draft.ok && !body.motor ? { ...draft, assist: assistDraft(body.text, body) } : draft;
         });
         return send(res, result.ok ? 200 : 400, result);
       }
@@ -420,6 +423,30 @@ export function createMarketServer({
           return confirmDrafts(state, user, body.draftIds || [], { priorityBuyout: body.priorityBuyout !== false });
         });
         return send(res, result.ok ? 200 : 400, result);
+      }
+      if (req.method==="GET" && url.pathname==="/api/auto") {
+        const items=await withState(state=>motorFeed(searchExchange(state,{category:"auto"},null)));
+        return send(res,200,{ok:true,items});
+      }
+      if(req.method==="GET" && /^\/api\/auto-photo\/lst_[a-f0-9]{12}$/.test(url.pathname)){
+        const key=url.pathname.split("/").pop();
+        const src=await withState(state=>{
+          const x=state.listings[key];
+          return x?.category==="auto" && x.motor && x.status==="exchange" && x.inStock!==false && !x.example ? x.photos?.[0] : "";
+        });
+        const img=String(src||"").match(/^data:image\/(jpe?g|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
+        if(!img)return send(res,404,{ok:false});
+        res.writeHead(200,{"content-type":"image/"+img[1].replace("jpg","jpeg"),...securityHeaders()});
+        return res.end(Buffer.from(img[2],"base64"));
+      }
+      if(["POST","GET"].includes(req.method) && url.pathname==="/api/questions"){
+        const body=req.method==="POST"?await readBody(req):null;
+        const result=await withState(state=>{
+          const session=bearer(req),user=sessionUser(state,session);
+          if(!user?.maxUserId || state.sessions[session]?.verifiedMaxId!==Number(user.maxUserId))return {ok:false,code:"auth",message:"Войдите через MAX, чтобы открыть личные обращения."};
+          return privateDesk(state,user,canReview(state,session,user),body);
+        });
+        return send(res,result.ok?200:result.code==="auth"?401:400,result);
       }
       if (req.method === "GET" && url.pathname === "/api/exchange") {
         const result = await withState((state) => {
@@ -1027,6 +1054,11 @@ export function createMarketServer({
         if (!ownerToken || !safeEqual(bearer(req), ownerToken)) {
           if (limitAuth(`owner:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много попыток входа." });
           return send(res, 401, { ok: false, code: "owner_auth" });
+        }
+        if (["POST","GET"].includes(req.method) && url.pathname==="/api/owner/questions"){
+          const input=req.method==="POST"?await readBody(req):null;
+          const result=await withState(state=>privateDesk(state,null,true,input));
+          return send(res,result.ok?200:400,result);
         }
         if (req.method === "GET" && url.pathname === "/api/owner/retail/prices") {
           return send(res, 200, await readRetail(state => priceRows(state, Object.fromEntries(url.searchParams), true)));

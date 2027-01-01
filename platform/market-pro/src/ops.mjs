@@ -29,6 +29,7 @@ export const COMMUNITIES = [
   { id: "appliances", title: "Бытовая техника", kind: "trade" },
   { id: "electro", title: "Электротранспорт", kind: "trade" },
   { id: "tools", title: "Инструменты", kind: "trade" },
+  { id:"auto",title:"Авто и запчасти",kind:"talk",welcome:"Обсуждайте автомобили, ремонт и совместимость деталей. Без ссылок, рекламы, контактов и VIN." },
   { id: "parts", title: "Запчасти", kind: "trade" },
   { id: "repair", title: "Ремонт", kind: "trade" },
   { id: "jewelry", title: "Украшения", kind: "trade" },

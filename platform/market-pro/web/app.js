@@ -29,7 +29,7 @@ const state = {
   draftCondition: "",
   draftDefects: "",
   draftKit: "",
-  draftPrice: "",
+  draftPrice: "", motor: null, afterQuestion:false,
   formError: "",
   regName: null,
   regCity: null,
@@ -53,6 +53,7 @@ const CATS = [
   ["consoles", "Приставки", "/assets/cat-consoles-vivid.jpg"],
   ["electronics", "Техника", "/assets/cat-electronics-vivid.jpg"],
   ["jewelry", "Украшения", "/assets/cat-jewelry-vivid.jpg"],
+  ["auto", "Авто и запчасти", "/assets/motors.jpg"],
   ["other", "Другое", "/assets/cat-other-vivid.jpg"],
 ];
 const paths = {
@@ -117,12 +118,12 @@ const showCondition = (value) => {
   if (text === "хорош") return "хорошее";
   return text;
 };
-const readFormPrice = (value) => {
+const readFormPrice = (value,vehicle=false) => {
   const raw = String(value ?? "").trim().replace(/\s+/g, "").replace(/(?:₽|руб\.?)$/i, "");
   const grouped = /^\d{1,3}([.,]\d{3})+$/.test(raw);
   if (!grouped && !/^\d+$/.test(raw)) return null;
   const price = Number(grouped ? raw.replace(/[.,]/g, "") : raw);
-  return price >= 100 && price <= 2000000 ? price : null;
+  return price >= 100 && price <= (vehicle?999999999:2000000) ? price : null;
 };
 const photoSrc = (src) => {
   const value = String(src || "");
@@ -152,6 +153,7 @@ const api = async (path, options = {}) => {
 
 function mount(html, scroll = 0) {
   document.getElementById("app").innerHTML = html;
+  if(state.view==="auto")MarketMotors.mount(document.getElementById("motorRoot"),true);
   window.scrollTo(0, scroll);
   document.querySelectorAll(".stock-row img,.new-detail img").forEach(img => {
     img.onerror = () => { img.onerror = null; img.src = "/assets/cat-other-vivid.jpg"; };
@@ -189,9 +191,9 @@ function toast(message) {
 
 function nav() {
   const items = [["home", "Главная"], ["buy", "Биржа"], ["add", "Продать"], ["chats", "Чаты"], ["profile", "Профиль"]];
-  const view = state.entry === "seller" ? "add" : state.entry ? "profile" : state.view;
+  const view = state.view==="ask"?"chats":state.entry === "seller" ? "add" : state.entry ? "profile" : state.view;
   const active = ["home", "add", "chats"].includes(view) ? view
-    : ["buy", "lot", "auctions", "shelf", "shelves", "trade"].includes(view) || view.startsWith("retail") ? "buy" : "profile";
+    : ["buy", "auto", "lot", "auctions", "shelf", "shelves", "trade"].includes(view) || view.startsWith("retail") ? "buy" : "profile";
   document.getElementById("nav").innerHTML = items.map(([id, title]) =>
     `<button ${id === active ? 'aria-current="page"' : ""} data-view="${id}"><span>${icon(id)}</span>${title}</button>`
   ).join("");
@@ -238,7 +240,7 @@ function clearSession() {
   localStorage.removeItem("mp_session");
   Object.assign(state, {
     session: "", me: null, maxTicket: "", maxName: "", favorites: new Set(), favoriteUser: "", drafts: [], chatId: "", community: "",
-    regName: null, regCity: null, regCities: "", regCategories: [], draftText: "", draftPrice: "", draftPhotos: [],
+    motor: null, afterQuestion:false, regName: null, regCity: null, regCities: "", regCategories: [], draftText: "", draftPrice: "", draftPhotos: [],
     draftKit: "", draftCondition: "", draftDefects: "", priceGuide: null, photoNote: "", photoBusy: false, returnToLot: false,
   });
 }
@@ -260,7 +262,7 @@ async function refreshMe() {
 
 function maxGate() {
   const pro = state.entry === "pro";
-  const payload = pro ? "pro" : state.joinProfile ? "profile" : "sellers";
+  const payload = pro ? "pro" : state.afterQuestion?"ask":state.motor?"autosell":state.joinProfile ? "profile" : "sellers";
   return `<section class="card empty">${icon("shield")}<h2>Продолжите в MAX</h2>
     <p class="muted">Для создания профиля нужен подтверждённый вход через MAX. Просматривать объявления можно и здесь.</p>
     <div class="choice"><a class="btn" href="${esc(window.MarketMax.marketLink(payload))}">Открыть в MAX</a>
@@ -295,7 +297,7 @@ function homeView() {
           <label class="field">Где ещё работаете<input id="cities" placeholder="Калуга, Тула" value="${esc(state.regCities)}"/></label>
           <div class="field">Что покупаете
             <div class="chips">
-              ${[["apple", "iPhone"], ["android", "Android"], ["pc", "Компьютеры"], ["consoles", "Приставки"], ["electronics", "Техника"], ["jewelry", "Украшения"]].map(([id, title]) => `<label><input type="checkbox" data-cat value="${id}" ${state.regCategories.includes(id) ? "checked" : ""}/> ${title}</label>`).join("")}
+              ${[["apple", "iPhone"], ["android", "Android"], ["pc", "Компьютеры"], ["consoles", "Приставки"], ["electronics", "Техника"], ["jewelry", "Украшения"], ["auto","Авто и запчасти"]].map(([id, title]) => `<label><input type="checkbox" data-cat value="${id}" ${state.regCategories.includes(id) ? "checked" : ""}/> ${title}</label>`).join("")}
             </div>
           </div>
           <label class="field">Кто вы
@@ -319,6 +321,7 @@ function marketHome(home = state.home) {
   const privateAccount = state.me?.user?.accountType === "seller";
   return `
     ${newHero()}
+    ${MarketMotors.portal()}
     <section class="home-board" aria-label="Продать технику или найти свою">
       <div class="section-head"><h2>Биржа</h2><button class="text-btn" id="guestBuy">Все лоты ${icon("next")}</button></div>
       ${searchBar(true)}
@@ -435,9 +438,9 @@ function priceGuideCard() {
 }
 
 function draftPreview() {
-  const price = readFormPrice(state.draftPrice);
-  const title = state.draftText.trim() || "Модель появится здесь";
-  const photo = state.draftPhotos[0] || "/assets/sell-vivid.jpg";
+  const price = readFormPrice(state.draftPrice,!!state.motor);
+  const title = (state.motor?[state.motor.make,state.motor.model,state.motor.year,state.draftText.trim(),state.motor.article].filter(Boolean).join(" "):state.draftText.trim()) || "Модель появится здесь";
+  const photo = state.draftPhotos[0] || (state.motor?"/assets/motors.jpg":"/assets/sell-vivid.jpg");
   return `<div class="card draft-preview" id="draftPreview">
     <p class="eyebrow">Так увидят покупатели</p>
     <div class="draft-preview-row">
@@ -507,6 +510,53 @@ function updatePhotos() {
   document.getElementById("draftPreview").outerHTML = draftPreview();
 }
 
+function motorForm() {
+  const m=state.motor;
+  if (!m)return '<button type="button" class="text-btn" data-motorsell="1">Продаю авто или запчасть</button>';
+  const fields=[
+    ["city","Город","Калуга",50],["make","Марка","Kia",42],["model","Модель","Rio",52],
+    ["year","Год выпуска","2018",4],["km","Пробег, км","85000",7],
+    ["article","Номер детали / OEM","Укажите артикул",35],["spec","Модификация, сторона или размер","1.6 AT, левая / R16",72],
+    ["prefix","Первые 8 знаков VIN, по желанию","Только 8 знаков",8]
+  ];
+  return `<button type="button" class="text-btn" id="motorSwitch">Обычное объявление</button>
+    <p class="muted">Для автомобиля укажите марку, модель и год. Для деталей добавьте артикул и применимость. Скройте номера, VIN и документы на фото.</p>
+    <div class="motor-fields">
+    <label class="field mf-wide">Раздел<select data-motor="kind">${MarketMotors.options(MarketMotors.types,m.kind)}</select></label>
+    ${fields.map(([k,label,ph,n])=>`<label class="field ${["prefix","spec"].includes(k)?"mf-wide":""}">${label}<input data-motor="${k}" placeholder="${ph}" autocomplete="off" ${["year","km"].includes(k)?'inputmode="numeric"':""} maxlength="${n}" value="${esc(m[k])}"></label>`).join("")}</div>`;
+}
+function motorStart(){
+  state.motor ||= {kind:MarketMotors.category(),city:state.me?.user?.city||"Калуга"};
+  invalidateDraft();
+  state.joinProfile=false;
+  state.afterQuestion=false;
+  return navigate("add");
+}
+async function questionView(){
+  const title=state.me?.manage?"Вопросы клиентов":"Вопрос владельцу";
+  const header=`<div class="detail-tools"><button class="text-btn" data-view="chats">${icon("back")}Чаты</button><button class="text-btn" data-view="ask">Обновить</button></div><h1>${title}</h1>`;
+  if(!state.me)return header+`<div class="card"><p>Здесь можно задать личный вопрос об украшении, технике или автомобиле. Сообщение не попадёт на биржу или в группу.</p>
+  ${state.maxTicket?'<button class="btn" id="askRegister">Создать профиль в MAX</button>':`<a class="btn" href="${MarketMotors.bot}ask">Войти через MAX</a>`}</div>`;
+  const r=await api("/api/questions");
+  if(!r.ok)return header+`<div class="card">${esc(r.message||"Откройте приложение из MAX.")}</div>`;
+  const intro=r.owner?"":`<section class="card"><label class="field">Тема<select id="askTopic"><option value="jewelry">Ювелирные изделия</option><option value="electronics">Техника</option><option value="vehicle">Авто и запчасти</option><option value="other">Другой вопрос</option></select></label>
+  <label class="field">Ваш вопрос<textarea id="askText" rows="4" maxlength="450" placeholder="Например, как проходит оценка кольца, если проба плохо видна?"></textarea></label>
+  <p class="muted">Ответ появится здесь. Не указывайте контакты, адреса, реквизиты или данные документов.</p>
+  <label class="check"><input type="checkbox" id="askConsent">Передать вопрос владельцу MARKET PRO для ответа в личном кабинете</label>
+  <button class="btn" data-question="new">Отправить владельцу</button></section>`;
+  return header+intro+`<section><h2>${r.owner?"Обращения":"Мои обращения"}</h2>${r.items.map(item=>`<article class="card"><b>${esc(item.topic)}</b> · ${new Date(item.at).toLocaleDateString("ru-RU")}<p class="mw-question">${esc(item.text)}</p>${item.reply?`<b>Ответ владельца</b><p class="mw-question">${esc(item.reply)}</p>`:r.owner?`<label class="field">Личный ответ<textarea id="respond_${esc(item.id)}" maxlength="450"></textarea></label><button class="btn" data-question="${esc(item.id)}">Ответить</button>`:'<small>Ожидает ответа</small>'}</article>`).join("")||'<p class="muted">Пока нет обращений.</p>'}</section>`;
+}
+async function sendQuestion(id){
+  const field=k=>document.getElementById(k);
+  const input=id==="new"?{topic:field("askTopic").value,text:field("askText").value,consent:field("askConsent").checked}:{id,text:field("respond_"+id).value};
+  if(!input.text.trim())return toast("Напишите сообщение");
+  if(id==="new"&&!input.consent)return toast("Подтвердите отправку владельцу");
+  const result=await api("/api/questions",{method:"POST",body:JSON.stringify(input)});
+  if(!result.ok)return toast(result.message||"Вопрос не отправлен");
+  if (state.view==="ask")await render();
+  toast(id==="new"?"Вопрос передан владельцу":"Ответ отправлен");
+}
+
 function addView() {
   const drafts = state.drafts
     .map((d) => `<div class="card draft-card"><p class="eyebrow">Проверьте карточку</p><b>${esc(d.title || d.raw || "Черновик")}</b><div class="price">${d.price ? money(d.price) : "Цена не указана"}</div><div class="draft-facts"><span>${esc(d.condition || "состояние не указано")}</span><span>${esc(d.defects || "дефекты не указаны")}</span><span>${esc(d.kit || "комплект не указан")}</span><span>фото: ${(d.photos || state.draftPhotos).length}</span></div><p class="${d.missing?.length ? "muted" : "draft-ready"}">${d.missing?.length ? "Уточнить: " + esc(d.missing.join(", ")) : "Можно публиковать"}</p></div>`)
@@ -515,25 +565,26 @@ function addView() {
   return `
     ${state.notice ? `<p class="notice" id="draftMessage">${esc(state.notice)}</p>` : ""}
     <div class="card">
-      <h1>Новое объявление</h1>
+      <h1>${state.motor?"Авто и запчасти":"Новое объявление"}</h1>
+      ${motorForm()}
       <p class="muted">Публикация бесплатная. Телефон скрыт.</p>
       ${draftPreview()}
       <div class="field photo-pick"><b>Шаг 1. Фото</b>
-        <p class="muted">От 1 до 5 фото: экран, корпус и дефект, если он есть.</p>
+        <p class="muted">${state.motor?"От 1 до 5 фото. Покажите общий вид, маркировку детали и дефекты.":"От 1 до 5 фото: экран, корпус и дефект, если он есть."}</p>
         <label class="btn ghost file-btn">${icon("camera")} Выбрать фото<input id="lotPhoto" ${state.photoBusy ? "disabled" : ""} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" multiple/></label>
         <p class="muted" role="status" id="photoStatus">${esc(state.photoBusy ? "Загружаю фото…" : state.photoNote || (photoCount ? `Фото добавлено: ${photoCount} из 5.` : "Фото ещё не выбраны."))}</p>
         <div class="thumbs" id="draftThumbs">${draftThumbs()}</div>
       </div>
-      <label class="field"><b>Шаг 2. Модель и описание</b><textarea id="lotText" rows="3" placeholder="iPhone 15 Pro Max 256 ГБ, Калуга">${esc(state.draftText)}</textarea></label>
+      <label class="field"><b>Шаг 2. Модель и описание</b><textarea id="lotText" rows="3" maxlength="${state.motor?500:1600}" placeholder="${state.motor?"Что продаёте, состояние и особенности":"iPhone 15 Pro Max 256 ГБ, Калуга"}">${esc(state.draftText)}</textarea></label>
       <label class="field"><b>Шаг 3. Ваша цена, ₽</b><input id="lotPrice" inputmode="numeric" placeholder="35000" value="${esc(state.draftPrice)}"/></label>
       <div class="field"><b>Шаг 4. Состояние</b>
         ${chipRow(["новое", "как новое", "хорошее", "есть следы", "на запчасти"], state.draftCondition, "data-condition")}
       </div>
       <div class="field"><b>Дефекты</b>
-        ${chipRow(["дефектов нет", "царапины", "трещина экрана", "не включается"], state.draftDefects, "data-defect")}
+        ${chipRow(state.motor?["дефектов нет","царапины","требует ремонта","после ДТП"]:["дефектов нет", "царапины", "трещина экрана", "не включается"], state.draftDefects, "data-defect")}
       </div>
       <div class="field"><b>Комплект</b>
-        ${chipRow(["только устройство", "коробка и зарядка", "полный комплект"], state.draftKit, "data-kit")}
+        ${chipRow(state.motor?["одна деталь","комплект","с крепежом","без крепежа"]:["только устройство", "коробка и зарядка", "полный комплект"], state.draftKit, "data-kit")}
       </div>
       <details class="more-actions">
         <summary>Уточнить своими словами</summary>
@@ -544,7 +595,7 @@ function addView() {
       <div class="row">
         <button class="btn" id="draftBtn">Проверить объявление</button>
         <button class="btn ghost" id="voiceBtn">Сказать голосом</button>
-        <button class="btn ghost" id="bulkBtn">Список или CSV</button>
+        ${state.motor?"":'<button class="btn ghost" id="bulkBtn">Список или CSV</button>'}
       </div>
     </div>
     <div id="checkedDraft" ${drafts ? "" : "hidden"}>${drafts}
@@ -563,6 +614,7 @@ function buyView(exchange) {
   return `
     ${state.notice ? `<p class="notice">${esc(state.notice)}</p>` : ""}
     ${marketDoors("buy")}
+    ${MarketMotors.portal()}
     <div class="section-head"><h1>Биржа <small>${items.length}</small></h1>
       <label class="sort">${icon("sort")}<select id="sort" aria-label="Сортировка">${[["recent","Сначала новые"],["low","Сначала дешевле"],["high","Сначала дороже"]].map(([key,title]) => `<option value="${key}" ${key === state.sort ? "selected" : ""}>${title}</option>`).join("")}</select></label>
     </div>
@@ -675,6 +727,7 @@ async function lotView() {
         ${lot.example || !available || lot.urgent ? `<span class="pill">${lot.example ? "Пример" : available ? "Срочно" : lot.status === "reserved" ? "Бронь" : lot.status === "sold" ? "Продано" : "Снято"}</span>` : ""}
       </div>
       <h1>${esc(lot.title)}</h1>
+      ${lot.motor?`<p data-vehicle-card>${MarketMotors.detail(lot.motor)}</p><p class="mw-question">${esc(lot.description)}</p>`:""}
       <p class="location">${icon("pin")}${esc(lot.city || "Город не указан")} · ${esc(showCondition(lot.condition) || "Состояние не указано")}</p>
       ${lot.example ? `<p class="notice">Это образец объявления. Товар не продаётся.</p><button class="btn full" id="entrySeller">Создать своё объявление</button>` :
         lot.own ? `<p class="notice">Ваше объявление. Телефон можно открыть выбранному покупателю в списке предложений.</p>` :
@@ -839,6 +892,8 @@ async function chatsView() {
   }).join("");
   return `
     <div class="section-head"><h1>Чаты</h1><button class="text-btn" id="reloadChat">Обновить</button></div>
+    ${MarketMotors.portal()}
+    <p class="muted">Общий чат — для обсуждения. Без рекламы, ссылок, контактов и VIN. Личные вопросы отправляйте владельцу.</p>
     ${chats.length ? `<section class="card menu">${chats.map(c => {
       const last = c.messages?.at(-1);
       return `<button data-openchat="${esc(c.id)}">${icon("chats")}<span><b>${esc(c.title)}</b>
@@ -1006,7 +1061,7 @@ async function loadExchange() {
   const normalize = value => String(value || "").trim().toLowerCase().replaceAll("ё", "е");
   const terms = normalize(f.q).split(/\s+/).filter(Boolean);
   return (data.listings || data.items || []).filter(item => {
-    const text = normalize(`${item.title || ""} ${item.model || ""} ${item.city || ""}`);
+    const text = normalize(`${item.title || ""} ${item.model || ""} ${item.city || ""} ${item.motor?.article||""} ${item.motor?.spec||""}`);
     return terms.every(term => text.includes(term))
       && (!f.city || normalize(item.city) === normalize(f.city))
       && (!f.category || item.category === f.category)
@@ -1039,6 +1094,7 @@ function rememberRegForm() {
 }
 
 function rememberDraftForm() {
+  if (state.motor) document.querySelectorAll("[data-motor]").forEach(el=>{state.motor[el.dataset.motor]=el.value.trim()});
   const text = document.getElementById("lotText");
   const condition = document.getElementById("lotCondition");
   const defects = document.getElementById("lotDefects");
@@ -1053,6 +1109,8 @@ function rememberDraftForm() {
 
 function navigate(view) {
   dismissToast();
+  if(state.view==="add")rememberDraftForm();
+  if(view!=="ask")state.afterQuestion=false;
   rememberRegForm();
   state.entry = "";
   state.returnToLot = false;
@@ -1103,6 +1161,7 @@ async function render(scroll = 0) {
       state.view = state.entry === "seller" ? "add" : "shop";
       state.entry = "";
     }
+    if(state.view==="add"&&state.motor&&!state.motor.city)state.motor.city=state.me?.user?.city||"Калуга";
     if (!state.me && state.view === "add") {
       state.entry = "seller";
       state.view = "home";
@@ -1131,6 +1190,8 @@ async function render(scroll = 0) {
 }
 
 async function pageContent() {
+  if(state.view==="auto")return MarketMotors.view(true);
+  if(state.view==="ask")return questionView();
   if (!state.me && (["profile","shop","pro","invite","trade"].includes(state.view) || state.entry==="pro")) {
     state.plans=await api("/api/plans");
   }
@@ -1177,7 +1238,7 @@ async function ownerAppView() {
   if (!state.me?.manage) return state.me ? profileView() : guestGateView();
   const data = await api("/api/payments");
   if (!data.ok) throw Error("Войдите через MAX.");
-  return `<div class="sub-line"><button class="sub-link" data-view="profile">← Профиль</button><a href="/owner">Управление</a></div>
+  return `<button class="btn ghost" data-view="ask">Вопросы клиентов</button><div class="sub-line"><button class="sub-link" data-view="profile">← Профиль</button><a href="/owner">Управление</a></div>
     ${MarketSubscription.desk(data)}
     <button class="btn" id="ownerShareList">Прайс для клиентов</button>`;
 }
@@ -1254,8 +1315,8 @@ document.getElementById("app").addEventListener("submit", async e => {
     return;
   }
   if (form.id !== "offerForm") return;
-  const price = readFormPrice(document.getElementById("offerPrice").value);
-  if (!price) return toast("Укажите цену от 100 до 2 000 000 ₽");
+  const price = readFormPrice(document.getElementById("offerPrice").value,!!document.querySelector("[data-vehicle-card]"));
+  if (!price) return toast("Проверьте сумму предложения");
   const button = form.querySelector("button");
   button.disabled = true;
   try {
@@ -1269,12 +1330,14 @@ document.getElementById("app").addEventListener("submit", async e => {
 });
 
 document.getElementById("app").addEventListener("input", (e) => {
+  if(e.target.dataset.motor){refreshDraftPreview();return;}
   const chip = { lotCondition: "data-condition", lotDefects: "data-defect", lotKit: "data-kit" }[e.target.id];
   if (chip) markDraftChip(chip, e.target.value);
   if (chip || ["lotText", "lotPrice"].includes(e.target.id)) refreshDraftPreview();
 });
 
 document.getElementById("app").onchange = async (e) => {
+  if(e.target.dataset.motor){refreshDraftPreview();return;}
   if (e.target.id === "retailCategory") {
     const category = e.target.value;
     Object.assign(state.retail, retailDefaults(), {category, q:document.getElementById("retailQ").value.trim()});
@@ -1337,11 +1400,17 @@ async function share(text, link) {
 
 async function onAction(t) {
   dismissToast();
+  if (t.dataset.question) return sendQuestion(t.dataset.question);
+  if (t.id==="askRegister"){state.afterQuestion=true;state.joinProfile=true;state.entry="seller";state.view="home";state.returnToLot=false;return render()}
+  if (t.dataset.motorsell) return motorStart();
+  if (t.id==="motorSwitch"){rememberDraftForm();state.motor=null;invalidateDraft();return render()}
+  if (t.dataset.catgo==="auto")return navigate("auto");
   if (t.dataset.sub) return MarketSubscription.handle(t,{api,refresh:()=>render(),notify:toast});
   if (t.id==="ownerShareList" && state.me?.manage) return pricePreview(true);
   if (["newFilters","homePrices","retailPrices","applyRetail","refreshRetail","clearRetail","retailReset","resetNew"].includes(t.id)
      || t.dataset.page || t.hasAttribute("data-retailstock") || t.dataset.shareproduct) return onRetailAction(t);
   if (t.id === "retry") return render();
+  if (t.id === "backEntry" && state.afterQuestion) return navigate("ask");
   if (t.id === "backLot" || t.id === "backEntry") return goBack();
   if (t.id === "allCats") {
     const expanded = document.getElementById("categories").classList.toggle("expanded");
@@ -1369,6 +1438,7 @@ async function onAction(t) {
     state.returnToLot = t.id === "joinLot";
     state.joinProfile = !!t.dataset.personal;
     state.joinForPlan = state.view==="pro"||state.view==="profile";
+    state.afterQuestion=false;
     state.entry = t.id === "entryPro" || t.dataset.kind === "pro" ? "pro" : "seller";
     state.view = "home";
     return render();
@@ -1512,6 +1582,7 @@ async function onAction(t) {
     localStorage.setItem("mp_session", state.session);
     state.entry = "";
     state.maxTicket = "";
+    if(state.afterQuestion){state.afterQuestion=false;state.joinProfile=false;return navigate("ask")}
     if (state.returnToLot) return navigate("lot");
     notice("Профиль создан.");
     state.view = t.id === "regSeller" ? (state.joinProfile?"profile":"add") : (state.joinForPlan?"pro":"shop");
@@ -1570,11 +1641,11 @@ async function onAction(t) {
   if (t.id === "draftBtn" || t.id === "bulkBtn") {
     rememberDraftForm();
     if (state.photoBusy) return toast("Дождитесь загрузки фото.");
-    const priceValue = readFormPrice(state.draftPrice);
+    const priceValue = readFormPrice(state.draftPrice,!!state.motor);
     if (t.id === "draftBtn") {
       const error = !state.draftPhotos.length ? [".photo-pick","Сначала добавьте хотя бы одно фото."]
         : !state.draftText.trim() ? ["#lotText","Напишите модель и описание."]
-        : !priceValue ? ["#lotPrice","Укажите цену от 100 до 2 000 000 ₽."]
+        : !priceValue ? ["#lotPrice",state.motor?"Укажите цену от 100 до 999 999 999 ₽.":"Укажите цену от 100 до 2 000 000 ₽."]
         : !state.draftCondition.trim() ? ["[data-condition]","Отметьте состояние техники."] : null;
       if (error) {
         const target = document.querySelector(error[0]);
@@ -1594,6 +1665,7 @@ async function onAction(t) {
         kit: state.draftKit,
         price: priceValue || undefined,
         single: t.id === "draftBtn",
+        ...(state.motor?{motor:state.motor,city:state.motor.city}:{}),
         photos: state.draftPhotos.slice(0, 5),
       }),
     });
@@ -1603,7 +1675,7 @@ async function onAction(t) {
       return render();
     }
     const drafts = result.drafts || [];
-    const guide = drafts.length === 1 ? await api(`/api/price-guide?q=${encodeURIComponent(state.draftText)}`).catch(() => null) : null;
+    const guide = !state.motor && drafts.length === 1 ? await api(`/api/price-guide?q=${encodeURIComponent(state.draftText)}`).catch(() => null) : null;
     if (revision !== draftRevision || !t.isConnected) return;
     state.drafts = drafts;
     state.priceGuide = guide;
@@ -1620,6 +1692,8 @@ async function onAction(t) {
       notice(result.message || "Не удалось опубликовать объявление.");
       return render();
     }
+    const listedMotor=!!state.motor;
+    state.motor=null;
     state.drafts = [];
     state.draftPhotos = [];
     state.draftText = "";
@@ -1631,7 +1705,7 @@ async function onAction(t) {
     state.photoNote = "";
     notice("Объявление опубликовано. Покупатели увидят фото, состояние и вашу цену. Телефон скрыт.");
     if (result.listings?.[0]?.id) {
-      state.lotOrigin = "buy";
+      state.lotOrigin = listedMotor?"auto":"buy";
       state.lotScroll = 0;
       state.listingId = result.listings[0].id;
       state.view = "lot";
@@ -1826,6 +1900,9 @@ async function handleClick(e) {
 document.getElementById("app").onclick = handleClick;
 
 function applyLaunch(payload) {
+  if(payload==="auto"||payload==="ask"){state.entry=""; state.view=payload; return;}
+  if(payload==="autosell"){state.entry="seller";state.motor={kind:"parts"};state.view="home";return;}
+  if(/^lot_lst_[0-9a-f]{12}$/.test(payload)){state.entry="";state.listingId=payload.slice(4);state.lotOrigin="auto";state.view="lot";return;}
   const join = String(payload || "").toLowerCase().split(/[^a-z]/)[0];
   if (join === "sellers" || join === "customers") state.entry = "seller";
   if (join === "buyers" || join === "suppliers" || join === "pro") state.entry = "pro";
@@ -1850,8 +1927,15 @@ function applyLaunch(payload) {
   }
 }
 
+document.addEventListener("click",ev=>{
+  const a=ev.target.closest("a");
+  if(a && a.href===MarketMotors.invite && window.WebApp?.openMaxLink){
+    try{window.WebApp.openMaxLink(a.href);ev.preventDefault()}catch{}
+  }
+});
 function launchFromLocation() {
   const query = new URLSearchParams(location.search);
+  if(["/auto","/ask"].includes(location.pathname))applyLaunch(location.pathname.slice(1));
   applyLaunch(window.WebApp?.initDataUnsafe?.start_param || "");
   applyLaunch(query.get("WebAppStartParam") || query.get("startapp") || "");
   applyLaunch((location.hash.match(/join\/([a-z]+)/) || [])[1] || "");

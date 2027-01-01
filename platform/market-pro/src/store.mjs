@@ -168,6 +168,7 @@ function hydrateState(parsed) {
     },
     chats: parsed.chats || {},
     requests: parsed.requests || {},
+    inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
     appeals: parsed.appeals || [],
     communityMessages: parsed.communityMessages || [],
     referralClicks: parsed.referralClicks || [],

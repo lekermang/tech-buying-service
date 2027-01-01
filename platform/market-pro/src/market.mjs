@@ -1,3 +1,4 @@
+import { asMotorDraft } from "./motors.mjs";
 import { audit } from "./store.mjs";
 import { makeCode, makeId, nowIso, sha256 } from "./ids.mjs";
 import { parseCsv, parseListingLine, parseNaturalCommand } from "./parser.mjs";
@@ -362,6 +363,14 @@ export function createDraftFromText(state, user, text, extras = {}) {
   const checkedPhotos = normalizePhotos(extras.photos);
   if (!checkedPhotos.ok) return checkedPhotos;
   extras = { ...extras, photos: checkedPhotos.photos };
+  if (extras.motor != null) {
+    const result = asMotorDraft(extras,text,extras.city || user.city);
+    if(!result.ok) return result;
+    const draft={...result.fields, ownerId:user.id, id:makeId("drf"), status:"draft", createdAt:nowIso()};
+    state.drafts[draft.id]=draft;
+    audit(state,user.id,"draft",{count:1,source:"auto"});
+    return {ok:true,drafts:[draft],needsConfirm:true};
+  }
   if (!String(text || "").trim() && extras.photos?.length) {
     const draft = {
       id: makeId("drf"),
@@ -369,7 +378,7 @@ export function createDraftFromText(state, user, text, extras = {}) {
       raw: "",
       title: "",
       model: "",
-      category: extras.category || "electronics",
+      category: extras.category && extras.category !== "auto" ? extras.category : "electronics",
       price: extras.price || null,
       city: extras.city || user.city || "",
       condition: extras.condition || "",
@@ -458,6 +467,7 @@ export function confirmDrafts(state, user, draftIds, { priorityBuyout = true } =
   for (const id of draftIds) {
     const draft = state.drafts[id];
     if (!draft || draft.ownerId !== user.id) continue;
+    if (draft.category==="auto" && (!draft.motor || !draft.photos?.length)) return fail("motor","Откройте раздел «Авто» и заполните карточку.");
     if (draft.missing?.length) return fail("incomplete", `Не хватает данных: ${draft.missing.join(", ")}. Характеристики не додумываются.`);
     if (user.accountType === "seller" && !String(draft.condition || "").trim()) {
       return fail("condition", "Укажите состояние товара. Система его не додумывает.");
@@ -482,6 +492,7 @@ export function confirmDrafts(state, user, draftIds, { priorityBuyout = true } =
       raw: draft.raw || "",
       model: draft.model,
       category: draft.category,
+      ...(draft.motor ? {motor:draft.motor} : {}),
       storageGb: draft.storageGb,
       battery: draft.battery,
       price: draft.price,
