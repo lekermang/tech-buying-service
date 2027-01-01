@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import http from "node:http";
+import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicUser, validateMaxInitData, verifyMaxContact } from "./auth.mjs";
@@ -189,7 +190,8 @@ export function createMarketServer({
       const url = new URL(req.url ?? "/", "http://market.local");
       const ip = clientIp(req);
       if (req.method === "OPTIONS") return send(res, 204, { ok: true });
-      if (limitGet(`get:${ip}`) && req.method === "GET" && !url.pathname.startsWith("/retail-photo/") && !url.pathname.startsWith("/assets/")) return send(res, 429, { ok: false, code: "rate", message: "Слишком много запросов." });
+      const isAsset = url.pathname.startsWith("/retail-photo/") || url.pathname.startsWith("/assets/");
+      if (req.method === "GET" && !isAsset && limitGet(`get:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много запросов." });
       if (req.method === "POST" && limitPost(`post:${ip}`)) return send(res, 429, { ok: false, code: "rate", message: "Слишком много запросов." });
       const pages = {
         "/": "/index.html",
@@ -1099,8 +1101,8 @@ async function serveWeb(res, relative, req) {
   if (safe.includes("..")) return send(res, 400, { ok: false, code: "bad_path" });
   const file = path.join(webDir, safe);
   try {
+    if (safe.endsWith(".mp3")) return await sendAudio(res, file, req);
     const body = await fs.readFile(file);
-    if (safe.endsWith(".mp3")) return sendAudio(res, body, req);
     const type = safe.endsWith(".css")
       ? "text/css"
       : safe.endsWith(".js")
@@ -1117,42 +1119,44 @@ async function serveWeb(res, relative, req) {
     res.writeHead(200, { "content-type": `${type}; charset=utf-8`, ...securityHeaders() });
     res.end(req?.method === "HEAD" ? undefined : body);
   } catch {
-    send(res, 404, { ok: false, code: "ui_missing" });
+    if (!res.headersSent && !res.destroyed) send(res, 404, { ok: false, code: "ui_missing" });
   }
 }
 
-function sendAudio(res, body, req) {
-  const size = body.length;
-  const headers = {
-    "content-type": "audio/mpeg",
-    "accept-ranges": "bytes",
-    "cache-control": "public, max-age=86400",
-    ...securityHeaders(),
-  };
-  const range = String(req?.headers?.range || "");
-  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-  if (!match) {
-    res.writeHead(200, { ...headers, "content-length": size });
-    return res.end(req?.method === "HEAD" ? undefined : body);
+async function sendAudio(res, file, req) {
+  const audio = await fs.open(file, "r");
+  try {
+    const { size } = await audio.stat();
+    const headers = {
+      "content-type": "audio/mpeg",
+      "accept-ranges": "bytes",
+      "cache-control": "public, max-age=86400",
+      ...securityHeaders(),
+    };
+    let start = 0, end = size - 1;
+    const range = req.headers.range;
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+      const invalid = () => {
+        res.writeHead(416, { ...headers, "content-range": "bytes */" + size, "content-length": 0 });
+        res.end();
+      };
+      if (!match || (!match[1] && !match[2])) return invalid();
+      if (match[1]) {
+        start = Number(match[1]);
+        if (match[2]) end = Math.min(end, Number(match[2]));
+      } else {
+        start = Math.max(0, size - Number(match[2]));
+      }
+      if (start >= size || start > end) return invalid();
+      headers["content-range"] = "bytes " + start + "-" + end + "/" + size;
+    }
+    res.writeHead(range ? 206 : 200, { ...headers, "content-length": end - start + 1 });
+    if (req.method === "HEAD") return res.end();
+    await pipeline(audio.createReadStream({ start, end, autoClose: false }), res);
+  } finally {
+    await audio.close();
   }
-  let start = match[1] ? Number(match[1]) : 0;
-  let end = match[2] ? Number(match[2]) : size - 1;
-  if (!match[1] && match[2]) {
-    start = Math.max(0, size - Number(match[2]));
-    end = size - 1;
-  }
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || start >= size) {
-    res.writeHead(416, { ...headers, "content-range": `bytes */${size}` });
-    return res.end();
-  }
-  end = Math.min(end, size - 1);
-  const slice = body.subarray(start, end + 1);
-  res.writeHead(206, {
-    ...headers,
-    "content-range": `bytes ${start}-${end}/${size}`,
-    "content-length": slice.length,
-  });
-  return res.end(req?.method === "HEAD" ? undefined : slice);
 }
 
 function bearer(req) {

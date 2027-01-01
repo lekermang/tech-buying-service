@@ -28,7 +28,7 @@ test("гость видит понятный вход, карточку прод
   await withServer(async ({ base }) => {
     const html = await fetch(`${base}/`).then((r) => r.text());
     const js = await fetch(`${base}/app.js`).then((r) => r.text());
-    assert.match(html, /app\.js\?v=0\.9\.21/);
+    assert.match(html, /app\.js\?v=0\.9\.27/);
     assert.match(js, /state\.view = "home"/);
     assert.match(js, /state\.view === "home"/);
     assert.match(js, /Оптовых партий пока нет/);
