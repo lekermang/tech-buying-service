@@ -1,6 +1,7 @@
 import { ensureRetailState, applyRetailImport } from "./retail.mjs";
 import { importPriceText } from "./retail-import.mjs";
 import { productKey } from "./retail-parse.mjs";
+import "../web/vk-prices.js";
 
 // The URL is installation configuration, never supplied by a browser or chat message.
 // Feed { updatedAt: ISO-8601, text: "Категория: …\nСтрока - 45000 ✅" } is a partial update.
@@ -17,10 +18,52 @@ export async function fetchFeed(url, get = fetch) {
       if (size > 2_000_000) return null;
       chunks.push(chunk);
     }
-    const { updatedAt, text } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (Array.isArray(data?.response?.items)) return { vk: data };
+    const { updatedAt, text } = data;
     return { updatedAt, text };
   } catch {
     return null;
+  }
+}
+
+export function parseVKPrice(text,updatedAt) {
+  const parsed = MarketVK.postText(text);
+  const report = importPriceText(parsed.text,{source:"danel", updatedAt});
+  if (report.recognized!==parsed.count || report.duplicates || report.items.some(p=>!p.model ||
+    (p.askPrice ? !/цену уточняйте/i.test(p.raw) : !Number.isSafeInteger(p.supplierPrice) || p.supplierPrice<=0)))
+    throw Error("Проверьте повторяющиеся модели и суммы из VK.");
+  return report;
+}
+
+function importWall(state, data, now, hours, finish) {
+  const byModel = new Map();
+  try {
+    const posts = MarketVK.exported(data,now,hours);
+    for (const post of posts) {
+      const {items} = parseVKPrice(post.text,post.updatedAt);
+      for (const row of items) {
+        const key=productKey(row);
+        const seen=byModel.get(key);
+        if (seen && seen.updatedAt===post.updatedAt && (seen.supplierPrice!==row.supplierPrice || seen.stock!==row.stock))
+          throw Error("Два значения одной модели на одну дату. Цены сохранены.");
+        if (!seen) byModel.set(key,{...row, vkPostId:post.postId});
+      }
+    }
+    const current=new Map(Object.values(state.retail.products).map(p=>[p.key,p]));
+    const changes=[...byModel].filter(([key,row])=>{
+      const old=current.get(key);
+      return !old || Date.parse(old.updatedAt)<Date.parse(row.updatedAt);
+    }).map(([,row])=>row);
+    if (!changes.length) return finish(true,"same","В VK нет более свежих цен.");
+    const appliedAt=changes.map(p=>p.updatedAt).sort().at(-1);
+    const result=applyRetailImport(state,changes,{latestAt:appliedAt,full:false});
+    if(!result.ok) return finish(false,"ignored",result.message);
+    return finish(true,"applied","Загружены цены из выгрузки VK.",{
+      appliedAt, added:result.added, changed:result.changed, skipped:result.skipped,
+    });
+  } catch (e) {
+    return finish(false,"invalid",e.message);
   }
 }
 
@@ -31,6 +74,7 @@ export function acceptFeed(state, pack, now = Date.now()) {
     retail.feed = { ...old, ok, status, message, checkedAt: new Date(now).toISOString(), ...extra };
     return retail.feed;
   };
+  if (pack?.vk) return importWall(state,pack.vk,now,Number(retail.settings.staleHours || 72),finish);
   if (!pack || typeof pack.text !== "string" || !/^\d{4}-\d\d-\d\dT.+(?:Z|[+-]\d\d:\d\d)$/.test(pack.updatedAt || "")) {
     return finish(false, "unavailable", "Источник не ответил или формат неверен. Цены сохранены.");
   }

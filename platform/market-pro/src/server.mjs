@@ -139,7 +139,7 @@ import {
 import { importPriceText, previewImport } from "./retail-import.mjs";
 import { fallbackFor, photoMatchReport, resolveTelegramPhoto } from "./photo-match.mjs";
 import { checkAllowedSources, supplierMonitorDue } from "./supplier-monitor.mjs";
-import { acceptFeed, fetchFeed } from "./retail-feed.mjs";
+import { acceptFeed, fetchFeed, parseVKPrice } from "./retail-feed.mjs";
 import { retailMarketingKit } from "./retail-marketing.mjs";
 import { flushMaxOutbox, maxDeliveryReport, notifyOwner, queueOwnerNotice } from "./notify.mjs";
 
@@ -1099,7 +1099,16 @@ export function createMarketServer({
         if (req.method === "POST" && url.pathname === "/api/owner/retail/import") {
           const body = await readBody(req);
           const result = await withState((state) => {
-            const parsed = body.items ? { items: body.items, latestAt: body.latestAt, recognized: body.items.length } : importPriceText(body.text || body.html || "", { source: "danel", updatedAt: body.latestAt });
+            let parsed;
+            if (body.vk) {
+              const time=Date.parse(body.latestAt);
+              if (!Number.isFinite(time) || time > Date.now()+300000 || time+Number(state.retail?.settings?.staleHours || 72)*3600000<=Date.now())
+                return {ok:false,message:"Проверьте дату публикации VK. Принимаются только свежие данные."};
+              try { parsed=parseVKPrice(body.text,body.latestAt); }
+              catch(e){ return {ok:false,message:e.message}; }
+            } else {
+              parsed = body.items ? { items: body.items, latestAt: body.latestAt, recognized: body.items.length } : importPriceText(body.text || body.html || "", { source: "danel", updatedAt: body.latestAt });
+            }
             if (!body.items && !Number.isFinite(Date.parse(body.latestAt || ""))) {
               return { ok:false, message:"Для импорта укажите дату источника." };
             }
@@ -1108,8 +1117,9 @@ export function createMarketServer({
               return { ok: false, message: "Проверьте строки прайса. Цены не изменены." };
             }
             if (body.preview) return { ...previewImport(parsed), ok: parsed.items.length > 0,
+              sample:parsed.items.slice(0,5).map(p=>({title:p.title,amount:p.supplierPrice})),
               message: parsed.items.length ? "" : "Нет строк с ценой. Каталог сохранён." };
-            const applied = applyRetailImport(state, parsed.items || [], { latestAt: parsed.latestAt || body.latestAt, source: "danel", full: body.full === true });
+            const applied = applyRetailImport(state, parsed.items || [], { latestAt: parsed.latestAt || body.latestAt, source: "danel", full: !body.vk && body.full === true });
             return { ...applied, preview: previewImport({ ...parsed, found: parsed.found || parsed.recognized, duplicates: parsed.duplicates || 0, photos: parsed.photos || 0, askPrice: parsed.askPrice || 0, categories: parsed.categories || [] }) };
           });
           return send(res, result.ok ? 200 : 400, result);

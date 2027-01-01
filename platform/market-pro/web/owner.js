@@ -44,6 +44,7 @@ async function render() {
         <p>Автозагрузка · ${retail.feedEnabled ? "раз в 15 минут" : "источник не подключён"}</p>
         ${retail.feedEnabled ? `<p>${esc(retail.feed?.message || "Ожидаем первую проверку")} ${esc(MarketPrices.date(retail.feed?.checkedAt))}</p>
         <button class="btn" id="fetchFeed">Загрузить прайс сейчас</button>` : ""}
+        <label><input id="vkSource" type="checkbox"> Текст из VK</label>
         <label class="field">Вставьте прайс поставщика<textarea id="retailPriceText" placeholder="Категория: iPhone 17&#10;17 Pro 256 Black — 105 000 ₽ ✅"></textarea></label>
         <label class="field">Дата прайса по Москве<input type="datetime-local" id="sourceDate"></label>
         <button class="btn" id="retailPreview">Проверить строки</button>
@@ -250,10 +251,10 @@ async function render() {
 let verifiedImport = "";
 function readPriceText() {
   const date = document.getElementById("sourceDate").value;
-  return { text: document.getElementById("retailPriceText").value, latestAt: date ? date + ":00+03:00" : "", full:false };
+  return { text: document.getElementById("retailPriceText").value, latestAt: date ? date + ":00+03:00" : "", vk:document.getElementById("vkSource").checked, full:false };
 }
 box.addEventListener("input", e => {
-  if (["sourceDate","retailPriceText"].includes(e.target.id)) {
+  if (["sourceDate","retailPriceText","vkSource"].includes(e.target.id)) {
     verifiedImport = "";
     document.getElementById("retailImport").hidden = true;
     document.getElementById("previewResult").textContent = "";
@@ -340,6 +341,13 @@ box.onclick = async (e) => {
         if (JSON.stringify(readPriceText()) !== JSON.stringify(payload)) return;
         verifiedImport=JSON.stringify(payload);
         note.textContent=`Распознано ${result.recognized} · Без цены ${result.askPrice || 0}. Остальные позиции каталога сохранятся.`;
+        if (result.sample?.length) {
+          for (const row of result.sample) {
+            const line=document.createElement("div");
+            line.textContent=row.title+" · "+(row.amount ? row.amount.toLocaleString("ru-RU")+" ₽" : "Цена по запросу");
+            note.append(line);
+          }
+        }
         document.getElementById("retailImport").hidden=false;
         return;
       }
