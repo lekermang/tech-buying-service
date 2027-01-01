@@ -28,7 +28,7 @@ test("гость видит понятный вход, карточку прод
   await withServer(async ({ base }) => {
     const html = await fetch(`${base}/`).then((r) => r.text());
     const js = await fetch(`${base}/app.js`).then((r) => r.text());
-    assert.match(html, /app\.js\?v=0\.9\.28/);
+    assert.match(html, /app\.js\?v=\d+\.\d+\.\d+/);
     assert.match(js, /state\.view = "home"/);
     assert.match(js, /state\.view === "home"/);
     assert.match(js, /Оптовых партий пока нет/);
@@ -45,6 +45,28 @@ test("гость видит понятный вход, карточку прод
     assert.match(js, /state\.view = "buy"/);
     assert.equal(js.includes("Что вы хотите сделать"), false);
     assert.equal(js.includes("alert(result.message || \"Ошибка регистрации\")"), false);
+  });
+});
+
+test("MAX запрашивает актуальный HTML при повторном открытии и видит версию клиента", async () => {
+  await withServer(async ({ base }) => {
+    for (const route of ["/", "/?WebAppStartParam=shop", "/index.html", "/owner", "/staff"]) {
+      for (const method of ["GET", "HEAD"]) {
+        const page = await fetch(base + route, { method });
+        assert.equal(page.status, 200);
+        assert.equal(page.headers.get("cache-control"), "no-store");
+        if (route === "/" && method === "GET") {
+          const html = await page.text();
+          const src = html.match(/src="(\/app\.js\?v=[\d.]+)"/)?.[1];
+          assert.ok(src);
+          const script = await fetch(base + src);
+          assert.equal(script.status, 200);
+          assert.match(await script.text(), /esc\(uiVersion\)/);
+        } else await page.body?.cancel();
+      }
+    }
+    const mp3 = await fetch(base + "/assets/vitrina-market.mp3", { method: "HEAD" });
+    assert.match(mp3.headers.get("cache-control"), /max-age=/);
   });
 });
 

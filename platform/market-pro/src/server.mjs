@@ -1191,6 +1191,9 @@ async function serveWeb(res, relative, req) {
               : safe.endsWith(".xml")
                 ? "application/xml"
                 : "text/html";
+    // MAX can reuse the WebView after a release. Always fetch the current HTML
+    // with its versioned asset URLs, without disabling caching for media.
+    if (type === "text/html") res.setHeader("cache-control", "no-store");
     res.writeHead(200, { "content-type": `${type}; charset=utf-8`, ...securityHeaders() });
     res.end(req?.method === "HEAD" ? undefined : body);
   } catch {

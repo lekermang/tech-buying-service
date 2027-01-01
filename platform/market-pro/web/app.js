@@ -1,3 +1,4 @@
+const uiVersion = document.currentScript?.src ? new URL(document.currentScript.src).searchParams.get("v") : "";
 const blankFilters = () => ({ q: "", city: "", category: "", intent: "", urgent: "", inStock: "", minPrice: "", maxPrice: "" });
 
 const state = {
@@ -347,7 +348,8 @@ function marketHome(home = state.home) {
       <li>Стороны рассчитываются напрямую и подтверждают передачу товара.</li>
     </ol></details>
     <footer><button class="text-btn" id="shareMarket">${icon("share")} Поделиться в MAX</button>
-    <a href="/legal">Правила и персональные данные</a></footer>`;
+    <a href="/legal">Правила и персональные данные</a>
+    ${uiVersion ? `<small class="muted">MARKET PRO · версия ${esc(uiVersion)}</small>` : ""}</footer>`;
 }
 
 function retailPrice(item) {
