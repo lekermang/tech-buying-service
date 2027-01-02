@@ -10,6 +10,7 @@ const state = {
   notice: "",
   filters: blankFilters(),
   sort: "recent",
+  newSort: "high",
   filterOpen: false,
   lotOrigin: "buy",
   lotScroll: 0,
@@ -626,13 +627,23 @@ function buyView(exchange) {
     f.inStock && "В наличии", f.urgent && "Срочные"].filter(Boolean);
   const filtered = Boolean(f.q || selected.length);
   const items = exchange.slice();
-  if (state.sort !== "recent") items.sort((a,b) => (a.price-b.price) * (state.sort === "low" ? 1 : -1));
+  const sort = state.section === "new" ? state.newSort : state.sort;
+  if (sort !== "recent") {
+    const sign = sort === "low" ? 1 : -1;
+    items.sort((a,b) => {
+      if (state.section === "new") {
+        const pricedA = Number(a.price) > 0, pricedB = Number(b.price) > 0;
+        if (!pricedA || !pricedB) return Number(pricedB) - Number(pricedA);
+      }
+      return (a.price - b.price) * sign;
+    });
+  }
   return `
     ${state.notice ? `<p class="notice">${esc(state.notice)}</p>` : ""}
     ${marketDoors("buy")}
     ${MarketMotors.portal()}
     <div class="section-head"><h1>Биржа <small>${items.length}</small></h1>
-      <label class="sort">${icon("sort")}<select id="sort" aria-label="Сортировка">${[["recent","Сначала новые"],["low","Сначала дешевле"],["high","Сначала дороже"]].map(([key,title]) => `<option value="${key}" ${key === state.sort ? "selected" : ""}>${title}</option>`).join("")}</select></label>
+      <label class="sort">${icon("sort")}<select id="sort" aria-label="Сортировка">${[["recent","Сначала новые"],["low","Сначала дешевле"],["high","Сначала дороже"]].map(([key,title]) => `<option value="${key}" ${key === sort ? "selected" : ""}>${title}</option>`).join("")}</select></label>
     </div>
     ${searchBar()}
     <div class="sections exchange-sections" role="group" aria-label="Разделы биржи">
@@ -1352,12 +1363,13 @@ document.getElementById("app").onchange = async (e) => {
   if (e.target.id==="quickSale")return Club.changeSale();
   if (e.target.id === "retailCategory") {
     const category = e.target.value;
-    Object.assign(state.retail, retailDefaults(), {category, q:document.getElementById("retailQ").value.trim()});
+    Object.assign(state.retail, retailDefaults(), {category, sort:state.retail.sort, q:document.getElementById("retailQ").value.trim()});
     return render();
   }
   if (e.target.id === "retailSort") return runRetailSearch();
   if (e.target.id === "sort") {
-    state.sort = e.target.value;
+    if (state.section === "new") state.newSort = e.target.value;
+    else state.sort = e.target.value;
     return applyFilters();
   }
   if (e.target.id !== "lotPhoto") return;
@@ -1441,6 +1453,7 @@ async function onAction(t) {
   }
   if (t.hasAttribute("data-reset")) {
     state.sort = "recent";
+    state.newSort = "high";
     return startSearch();
   }
   if (t.id === "guestBuy") return startSearch();

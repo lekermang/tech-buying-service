@@ -136,15 +136,23 @@ test("MAX · шапка, звук, продажа, поиск и возврат 
   assert.equal(imported.status,200);
   await page.goto(origin+"/?startapp=shop");
   await page.waitForSelector(".stock-row");
+  const amounts = (selector) => page.locator(selector + " strong").evaluateAll(nodes =>
+    nodes.map(node => Number(node.textContent.replace(/\D/g, ""))));
+  assert.equal(await page.inputValue("#retailSort"), "high");
+  assert.deepEqual(await amounts(".stock-row"), [113000, 103000, 94000]);
+  await page.selectOption("#retailSort", "low");
+  await page.waitForFunction(() => document.querySelector(".stock-row strong")?.textContent.replace(/\D/g,"") === "94000");
   await page.selectOption("#retailCategory","iphone-17");
+  await page.waitForFunction(() => document.querySelectorAll(".stock-row").length === 2);
+  assert.equal(await page.inputValue("#retailSort"), "low");
+  assert.deepEqual(await amounts(".stock-row"), [103000, 113000]);
   await page.fill("#retailQ","256");
   await page.click("#retailPrices");
   assert.equal(await page.inputValue("#pcat"),"iphone-17");
   assert.equal(await page.inputValue("#pquery"),"256");
   assert.match(await page.inputValue("#ptext"),/103 000 ₽/);
   assert.doesNotMatch(await page.inputValue("#ptext"),/100 000|512 White|Samsung/);
-  await page.click('[data-amount="2000"]');
-  assert.match(await page.inputValue("#ptext"),/105 000 ₽/);
+  assert.equal(await page.locator("[data-amount]").count(), 0);
   await page.fill("#pquery","");
   await page.selectOption("#pcat","");
   assert.equal(await page.innerText("#pcount"),"3 поз.");
@@ -154,8 +162,15 @@ test("MAX · шапка, звук, продажа, поиск и возврат 
   await page.click(".stock-row >> nth=0");
   await page.waitForSelector("[data-retailorder]");
   await page.goto(origin+"/?startapp=prices");
-  await page.waitForSelector("#ptext");
+  await page.waitForSelector("#pcount");
   assert.equal(await page.innerText("#pcount"),"3 поз.");
+  assert.equal(await page.locator('[data-action="manual"]').count(), 0);
+  await page.goto(origin+"/owner");
+  await page.fill("#tok","test-only");
+  await page.click("#in");
+  await page.click("#ownerPrices");
+  await page.click('[data-amount="2000"]');
+  assert.match(await page.inputValue("#ptext"),/102 000 ₽/);
   await page.evaluate(()=>{
     Object.defineProperty(navigator,"canShare",{value:()=>true});
     Object.defineProperty(navigator,"share",{value:async ({files})=>{window.sharedFile=await files[0].text();}});
@@ -164,11 +179,10 @@ test("MAX · шапка, звук, продажа, поиск и возврат 
   await page.fill("#manualTime",new Date(Date.now()+10800000-600000).toISOString().slice(0,16));
   await page.fill("#manualList","Тест - 40000 ✅");
   await page.click('[data-action="send"]');
+  await page.click('.price-sheet summary');
   await page.click('[data-action="file"]');
   await page.waitForFunction(()=>window.sharedFile?.includes("43 000 ₽"));
-  await page.goto(origin+"/owner");
-  await page.fill("#tok","test-only");
-  await page.click("#in");
+  await page.click('[data-action="close"]');
   await page.click("#ownerPrices");
   assert.match(await page.inputValue("#ptext"),/103 000 ₽/);
   await page.click('[data-amount="0"]');
@@ -185,5 +199,23 @@ test("MAX · шапка, звук, продажа, поиск и возврат 
   await page.goto(origin+"/promo");
   await page.click('a[href="/?startapp=shop"]');
   await page.waitForSelector("#retailPrices");
+  const listings = [3700, 159400, 160400, 0].map((price, i) => ({
+    id: "sort"+i, title: "Товар " + i, status: "exchange", price, condition: "новое"
+  }));
+  await page.route(origin+"/api/exchange*", route => route.fulfill({ json: { ok:true, listings } }));
+  await page.goto(origin+"/?startapp=market_new");
+  await page.waitForSelector(".lot-tile");
+  assert.equal(await page.inputValue("#sort"), "high");
+  const visibleIds = () => page.locator(".lot-tile").evaluateAll(tiles => tiles.map(t => t.dataset.open));
+  assert.deepEqual(await visibleIds(), ["sort2", "sort1", "sort0", "sort3"]);
+  await page.selectOption("#sort", "low");
+  await page.waitForSelector('.lot-grid .listing:first-child [data-open="sort0"]');
+  assert.deepEqual(await visibleIds(), ["sort0", "sort1", "sort2", "sort3"]);
+  await page.click('[data-section=""]');
+  await page.waitForSelector('[data-section=""][aria-pressed=true]');
+  assert.equal(await page.inputValue("#sort"), "recent");
+  await page.click('[data-section="new"]');
+  await page.waitForSelector('[data-section="new"][aria-pressed=true]');
+  assert.equal(await page.inputValue("#sort"), "low");
   assert.deepEqual(errors, []);
 });
