@@ -161,14 +161,16 @@ export function applyRetailImport(state, items = [], meta = {}) {
       skipped++;
       continue;
     }
+    const supplierStock = raw.stock === "unavailable" && current?.kalugaQty > 0 ? "ask" : raw.stock;
     const next = applyPrice(
       {
         ...(current || {}),
         ...raw,
         id: current?.id || makeId("rtl"),
         key,
-        stock: raw.askPrice ? "ask" : raw.stock || "preorder",
+        stock: meta.danelStock ? supplierStock : raw.askPrice ? "ask" : raw.stock || "preorder",
         kalugaQty: current?.kalugaQty || 0,
+        danelUnconfirmed: false,
         photos: current?.photos || [],
         photoSource: raw.photoSource || current?.photoSource || "",
         photoNote: raw.photoSource ? "фото из разрешённого каталога модели" : current?.photoNote || "нейтральная заглушка",
@@ -238,7 +240,7 @@ export function repriceRetail(state) {
 function stale(retail, item, now = Date.now()) {
   const hours = Number(retail.settings.staleHours || 72);
   const at = Date.parse(item.updatedAt || "");
-  return !at || at > now + 300000 || now - at >= hours * 3600000;
+  return !!item.danelUnconfirmed || !at || at > now + 300000 || now - at >= hours * 3600000;
 }
 
 export function publicRetailProduct(retail, item, now = Date.now()) {
@@ -246,6 +248,7 @@ export function publicRetailProduct(retail, item, now = Date.now()) {
   const outdated = stale(retail, item, now);
   // One retail rule for cards, orders, sharing and exports, even on legacy imports.
   const price = outdated || item.askPrice ? null : retailFromSupplier(item.supplierPrice, DEFAULT_MARKUP);
+  const stock = item.kalugaQty > 0 ? "kaluga" : outdated ? "ask" : item.stock;
   return {
     id: item.id,
     title: item.title,
@@ -260,8 +263,8 @@ export function publicRetailProduct(retail, item, now = Date.now()) {
     kit: item.kit,
     retailPrice: price,
     askPrice: price == null,
-    stock: item.kalugaQty > 0 ? "kaluga" : item.stock,
-    stockLabel: STOCK_LABEL[item.kalugaQty > 0 ? "kaluga" : item.stock] || item.stock,
+    stock,
+    stockLabel: outdated && stock !== "kaluga" ? "Наличие уточняется" : STOCK_LABEL[stock] || stock,
     city: "Калуга",
     photos: item.photos?.length ? item.photos : item.photoSource ? [`/retail-photo/${item.id}`] : [fallbackFor(item)],
     photoNote: item.photoSource || item.photos?.length ? (item.photoNote || "фото из разрешённого каталога модели") : "нейтральная заглушка категории",
@@ -289,7 +292,7 @@ export function listRetailCatalog(state, query = {}, allRows = false) {
     maxPrice: prices.length ? Math.max(...prices) : 0,
   };
   if (query.brand) items = items.filter((item) => item.brand === query.brand);
-  if (query.stock) items = items.filter((item) => item.stock === query.stock);
+
   if (query.color) items = items.filter((item) => item.color === query.color);
   if (query.storage) items = items.filter((item) => item.storage === query.storage);
   if (query.sim) items = items.filter((item) => item.sim === query.sim);
@@ -302,6 +305,9 @@ export function listRetailCatalog(state, query = {}, allRows = false) {
   }
   if (query.minPrice) items = items.filter((item) => item.retailPrice && item.retailPrice >= Number(query.minPrice));
   if (query.maxPrice) items = items.filter((item) => item.retailPrice && item.retailPrice <= Number(query.maxPrice));
+  const stockCounts={all:items.length,kaluga:0,supplier:0,preorder:0,ask:0};
+  for (const p of items) if (Object.hasOwn(stockCounts,p.stock) && p.stock!=="all") stockCounts[p.stock]++;
+  if (query.stock) items=items.filter(item=>item.stock===query.stock);
   items.sort((a, b) => catalogRank(a.category) - catalogRank(b.category) || (STOCK_ORDER[a.stock] || 9) - (STOCK_ORDER[b.stock] || 9) || String(a.title).localeCompare(b.title, "ru"));
   if (query.sort === "low" || query.sort === "high") {
     const sign = query.sort === "low" ? 1 : -1;
@@ -328,6 +334,7 @@ export function listRetailCatalog(state, query = {}, allRows = false) {
     categories,
     brands: facets.brands,
     facets,
+    stockCounts,
     total: items.length,
     priced: items.filter(p => !p.askPrice && p.retailPrice > 0).length,
     expired: items.filter(p => p.stale).length,

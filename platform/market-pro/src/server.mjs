@@ -144,6 +144,7 @@ import {
 import { importPriceText, previewImport } from "./retail-import.mjs";
 import { fallbackFor, photoMatchReport, resolveTelegramPhoto } from "./photo-match.mjs";
 import { checkAllowedSources, supplierMonitorDue } from "./supplier-monitor.mjs";
+import { acceptsDanel, manageDanel, pairDanel, syncDanel, webImport } from "./danel.mjs";
 import { acceptFeed, fetchFeed } from "./retail-feed.mjs";
 import { retailMarketingKit } from "./retail-marketing.mjs";
 import { flushMaxOutbox, maxDeliveryReport, notifyOwner, queueOwnerNotice } from "./notify.mjs";
@@ -295,7 +296,7 @@ export function createMarketServer({
             retailUpdatedAt: state.retail?.suppliers?.danel?.lastUpdate || null,
           };
         });
-        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.37", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
+        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.40", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
       }
       if (req.method === "GET" && url.pathname === "/api/meta") {
         return send(res, 200, { ok: true, roles: ROLES, categories: CATEGORIES, botLink: "https://max.ru/id402810962699_bot", miniAppConnected: Boolean(publicBaseUrl), requireMaxAuth });
@@ -494,6 +495,60 @@ export function createMarketServer({
           for (const day of Object.keys(stats)) if (day < cutoff) delete stats[day];
         });
         return send(res,200,{ok:true});
+      }
+      if (url.pathname === "/api/danel/manage" && ["GET","POST"].includes(req.method)) {
+        const token=bearer(req);
+        const permitted=state=> Boolean(token && ((ownerToken && safeEqual(token,ownerToken))
+          || canReview(state,token,sessionUser(state,token))));
+        if (!await readRetail(permitted)) return send(res,403,{ok:false,code:"forbidden"});
+        const action=req.method==="GET" ? "status" : (await readBody(req))?.action;
+        const result=await (req.method==="GET"?readRetail:withState)(state=>
+          permitted(state) ? manageDanel(state,action) : {ok:false,code:"forbidden"});
+        return send(res,result.ok?200:result.code==="forbidden"?403:400,result);
+      }
+      if (req.method==="POST" && url.pathname.startsWith("/api/danel/web/")) {
+        // This custom header is not allowed by CORS. An embedded page, cross-site
+        // form or other origin cannot send a credentialed request.
+        if (req.headers["x-market-browser"]!=="danel" || req.headers["sec-fetch-site"]!=="same-origin")
+          return send(res,403,{ok:false,code:"origin"});
+        const op=url.pathname.slice("/api/danel/web/".length);
+        const cookie="__Host-mp-danel";
+        const token=String(req.headers.cookie || "").split(/;\s*/).find(v=>v.startsWith(cookie+"="))?.slice(cookie.length+1);
+        const authorized=state=>acceptsDanel(state,"sync",token) && state.retail.danelLink.client==="web";
+        if (op==="pair") {
+          const code=bearer(req);
+          if (!await readRetail(s=>acceptsDanel(s,"pair",code))) {
+            if(limitAuth("danel:"+ip))return send(res,429,{ok:false,code:"rate"});
+            return send(res,401,{ok:false,code:"denied"});
+          }
+          const result=await withState(s=>pairDanel(s,code,Date.now(),"web"));
+          if(!result.ok) return send(res,401,{ok:false,code:"denied"});
+          res.setHeader("Set-Cookie",cookie+"="+result.device+"; Path=/; Max-Age=15552000; HttpOnly; Secure; SameSite=Strict");
+          return send(res,200,{ok:true});
+        }
+        if(op==="status")return send(res,200,await readRetail(s=>authorized(s)?
+          {ok:true,connected:true,publishedAt:s.retail.suppliers.danel.lastUpdate,checkedAt:s.retail.danelLink.checkedAt}:
+          {ok:true,connected:false}));
+        if(!["preview","apply"].includes(op))return send(res,404,{ok:false});
+        if(!await readRetail(authorized))return send(res,401,{ok:false,code:"denied"});
+        const payload=await readBody(req);
+        if(!Array.isArray(payload?.groups)||!payload.groups.length||payload.groups.length>80 ||
+          payload.groups.some(g=>!Array.isArray(g?.rows)||!g.rows.length||g.rows.length>300))
+          return send(res,400,{ok:false,code:"format"});
+        const result=await (op==="apply"?withState:readRetail)(s=>webImport(s,token,payload,op==="apply"));
+        return send(res,result.ok?200:result.code==="recheck"?409:400,result);
+      }
+      if (req.method==="POST" && ["/api/danel/pair","/api/danel/sync"].includes(url.pathname)) {
+        const action=url.pathname.split("/").pop();
+        const value=bearer(req);
+        if (!value || !await readRetail(state=>acceptsDanel(state,action,value))) {
+          if (limitAuth("danel:"+ip)) return send(res,429,{ok:false,code:"rate"});
+          return send(res,401,{ok:false,code:"denied"});
+        }
+        const payload=action==="sync" ? await readBody(req) : null;
+        // Recheck the device inside the write transaction, including across instances.
+        const result=await withState(state=>action==="pair" ? pairDanel(state,value) : syncDanel(state,value,payload));
+        return send(res,result.ok?200:result.code==="denied"?401:400,result);
       }
       if (req.method === "GET" && url.pathname === "/api/retail/prices") {
         const rows = await readRetail(state => priceRows(state, Object.fromEntries(url.searchParams)));
@@ -1353,7 +1408,12 @@ async function serveWeb(res, relative, req) {
     // MAX can reuse the WebView after a release. Always fetch the current HTML
     // with its versioned asset URLs, without disabling caching for media.
     if (type === "text/html") res.setHeader("cache-control", "no-store");
-    res.writeHead(200, { "content-type": `${type}; charset=utf-8`, ...securityHeaders() });
+    const headers=securityHeaders(safe==="/danel-import.html"?{frameAncestors:"'none'"}:{});
+    if (safe==="/danel-import.html") {
+      headers["content-security-policy"]="default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
+      headers["x-robots-tag"]="noindex, nofollow";
+    }
+    res.writeHead(200, { "content-type": `${type}; charset=utf-8`, ...headers });
     res.end(req?.method === "HEAD" ? undefined : body);
   } catch {
     if (!res.headersSent && !res.destroyed) send(res, 404, { ok: false, code: "ui_missing" });

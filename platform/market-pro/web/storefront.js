@@ -67,6 +67,21 @@ function readRetailFilters(target=state.retail) {
 function runRetailSearch() {
   if (readRetailFilters()) return render();
 }
+function shopUpdateLabel(value) {
+  if(!Number.isFinite(Date.parse(value))) return "Ожидаем прайс";
+  const date=new Date(value);
+  const local={timeZone:"Europe/Moscow"};
+  return "Прайс от "+date.toLocaleDateString("ru-RU",{...local,day:"numeric",month:"short"})+" · "+
+    date.toLocaleTimeString("ru-RU",{...local,hour:"2-digit",minute:"2-digit"})+" мск";
+}
+function shopStockChips(counts,selected) {
+  const chips=[["","Все"],["kaluga","В Калуге"],["supplier","У поставщика"],["preorder","Под заказ"],["ask","Уточнить"]];
+  return chips.filter(([id])=>!id || id===selected || counts?.[id]!==0).map(([id,title])=>{
+    const n=counts?.[id||"all"];
+    const label=Number.isInteger(n)?n.toLocaleString("ru-RU"):"";
+    return `<button data-retailstock="${id}" aria-pressed="${selected===id}">${title}${label?` <span>${label}</span>`:""}</button>`;
+  }).join("");
+}
 function retailView() {
   const cat=state.retailCatalog;
   const r=state.retail;
@@ -90,9 +105,9 @@ function retailView() {
       <label class="check"><input id="retailPriced" type="checkbox" ${r.priced?"checked":""}>Только с ценой</label>
       <div class="row"><button id="applyRetail" class="btn">Применить</button><button class="btn ghost" id="retailReset">Сбросить</button></div>
     </div>
-    <div class="stock-chips">${[["","Все"],["kaluga","В Калуге"],["supplier","У поставщика"],["preorder","Под заказ"],["ask","Уточнить"]].map(([id,title])=>`<button data-retailstock="${id}" aria-pressed="${r.stock===id}">${title}</button>`).join("")}</div>
+    <div class="stock-chips" role="group" aria-label="Наличие">${shopStockChips(cat.stockCounts,r.stock)}</div>
     ${hiddenFilters.length||r.stock||r.q||r.category?`<div class="summary"><span>${esc([category?.title,...hiddenFilters].filter(Boolean).join(" · ") || "Фильтры")}</span><button class="text-btn" id="resetNew">Сбросить ${icon("close")}</button></div>`:""}
-    <div class="price-state"><span>${cat.latestAt ? "Последний импорт · "+esc(MarketPrices.date(cat.latestAt)):"Ожидаем прайс"}<small>${cat.priced??0} с ценой${cat.total>cat.priced ? " · "+(cat.total-cat.priced)+" уточнить":""}</small></span>
+    <div class="price-state dn-fresh"><span><b>${esc(shopUpdateLabel(cat.latestAt))}</b><small>${(cat.priced??0).toLocaleString("ru-RU")} с ценой${cat.total>cat.priced ? " · "+(cat.total-cat.priced)+" уточнить":""}</small></span>
       <button id="refreshRetail" class="icon-btn" aria-label="Обновить каталог">${icon("refresh")}</button></div>
     ${retailCards(cat.items)}
     ${pages>1 ? `<div class="page-steps"><button data-page="-1" ${r.offset?"":"disabled"}>${icon("back")} Назад</button><b>${Math.floor(r.offset/24)+1} / ${pages}</b><button data-page="1" ${r.offset+24>=cat.total?"disabled":""}>Ещё ${icon("arrow")}</button></div>`:""}
