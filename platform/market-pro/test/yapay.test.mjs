@@ -253,3 +253,49 @@ test("HTTP checkout survives a server restart and rejects a client success flag"
     await fs.rm(dataDir,{recursive:true,force:true});
   }
 });
+
+
+import {destination,newDestination} from "../src/subscriptions.mjs";
+test("Маршрут выплат Сбера меняется только для того же ИП и открытого счёта",()=>{
+ const st=emptyState(), b=st.settings.bank;
+ assert.equal(b.bik,"043304609");
+ assert.equal(b.corr,"30101810500000000609");
+ const old={...b,method:"account",bankName:"Калужское",bik:"042908612",corr:"30101810100000000612"};
+ const before=structuredClone(old);
+ const invoice={status:"pending",destination:old};
+ const next=destination(st,invoice);
+ assert.equal(next.account,old.account);
+ assert.equal(next.bik,b.bik);
+ assert.equal(next.corr,b.corr);
+ assert.deepEqual(old,before);
+ assert.equal(destination(st,{...invoice,status:"paid"}).bik,old.bik);
+ for (const k of ["inn","account","recipient","bik","corr","method"]) {
+   const other={...old,[k]:"other"};
+   assert.deepEqual(destination(st,{...invoice,destination:other}),other);
+ }
+ const cfg=process.env.MARKET_PRO_SBER;
+ try {
+   delete process.env.MARKET_PRO_SBER;
+   const fresh=newDestination({bank:old});
+   assert.equal(fresh.bik,b.bik);
+   assert.equal(fresh.account,b.account);
+ } finally {
+   if(cfg!==undefined)process.env.MARKET_PRO_SBER=cfg;
+ }
+});
+
+test("Короткие ссылки Яндекса из /orders проверяются отдельно для каждой среды",async()=>{
+  for (const test of [true,false]){
+    const vars=test?{MARKET_YAPAY_MODE:"sandbox",MARKET_YAPAY_TESTER:"100"}:{};
+    const host=test?"sandbox.pay.ya.ru":"pay.ya.ru";
+    const opposite=test?"pay.ya.ru":"sandbox.pay.ya.ru";
+    const s=setup(vars);
+    s.cfg.url="https://"+host+"/l/demo";
+    assert.equal((await s.start()).payment.url,s.cfg.url);
+    for(const url of ["https://"+opposite+"/l/demo","https://"+host+".example.org/l/demo","https://pay.ya.ru@"+host+"/l/demo","http://"+host+"/l/demo"]){
+      const o=setup(vars);
+      o.cfg.url=url;
+      assert.equal((await o.start()).ok,false);
+    }
+  }
+});

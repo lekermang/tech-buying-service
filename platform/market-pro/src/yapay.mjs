@@ -35,8 +35,13 @@ export function shop(env,prefix) {
 }
 
 function link(cfg,url) {
-  if(typeof url!=="string"||url.length>4096||!url.startsWith(cfg.origin+"/")||/[\s\\\x00-\x1f\x7f]/.test(url))return null;
-  try {return new URL(url).origin===cfg.origin?url:null;} catch {return null;}
+  if(typeof url!=="string"||url.length>4096||/[\s\\\x00-\x1f\x7f]/.test(url))return null;
+  const short=cfg.mode==="sandbox"?"https://sandbox.pay.ya.ru":"https://pay.ya.ru";
+  try {
+    const u=new URL(url);
+    if(u.username||u.password||!url.startsWith(u.origin+"/"))return null;
+    return u.origin===cfg.origin||u.origin===short?url:null;
+  } catch {return null;}
 }
 
 async function request(cfg,transport,id,body){

@@ -1,4 +1,4 @@
-import { audit } from "./store.mjs";
+import { audit, DEFAULT_SETTINGS } from "./store.mjs";
 import { nowIso, sha256 } from "./ids.mjs";
 
 export const DAY = 86400000;
@@ -27,20 +27,30 @@ export function changeTransfer(state, {key, enabled, verified}, actor) {
   return {ok:true};
 }
 
+// Sber, Kaluga region: the branch changed in August 2026. Preserve the payee
+// and every issued invoice. Only update routing for the verified former tuple.
+function currentRouting(bank) {
+  const d = DEFAULT_SETTINGS.bank;
+  if (bank?.account !== d.account || bank.inn !== d.inn || bank.recipient !== d.recipient ||
+      bank.bik !== "042908612" || bank.corr !== "30101810100000000612") return bank;
+  return { ...bank, bankName:d.bankName, bik:d.bik, corr:d.corr };
+}
+
 export function newDestination(settings) {
   const config = transferConfig(settings);
   if (config?.enabled) {
     const { phone, recipient, bankName } = config;
     return {method:"phone", phone, recipient, bankName};
   }
-  const {recipient, bankName, account, bik, inn, corr} = settings.bank || {};
+  const {recipient, bankName, account, bik, inn, corr} = currentRouting(settings.bank) || {};
   if (!recipient || !account || !bik) return null;
   return {method:"account", recipient, bankName, account, bik, inn, corr};
 }
 
 export function destination(state, invoice) {
   // Bills issued before the phone option were exclusively billed to the business account.
-  return invoice.destination || { ...state.settings.bank, method:"account" };
+  const bill = invoice.destination || { ...state.settings.bank, method:"account" };
+  return invoice.status === "pending" && bill.method === "account" ? currentRouting(bill) : bill;
 }
 
 export function plans(settings, user = null, now = Date.now()) {

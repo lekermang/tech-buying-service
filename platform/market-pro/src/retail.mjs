@@ -352,7 +352,7 @@ export function priceRows(state, query = {}, owner = false) {
 }
 
 export function retailHome(state) {
-  const catalog = listRetailCatalog(state, { limit: 24 });
+  const catalog = listRetailCatalog(state, { limit: 24, sort: "high" });
   const inStock = listRetailCatalog(state, { stock: "supplier", limit: 12 });
   return {
     ok: true,

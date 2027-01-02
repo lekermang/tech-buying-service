@@ -36,7 +36,7 @@ function retailCards(items) {
       <small class="${item.stale ? "old-stock" : esc(item.stock)}">${esc(item.stale ? "Наличие уточняется" : item.stockLabel)}</small>
       <strong>${esc(retailPrice(item))}</strong></span>${icon("next")}</button>`).join("")}</div>`;
 }
-const retailDefaults = () => ({category:"", q:"", stock:"", brand:"", storage:"", color:"", sim:"", minPrice:"", maxPrice:"", sort:"stock", priced:"", offset:0});
+const retailDefaults = () => ({category:"", q:"", stock:"", brand:"", storage:"", color:"", sim:"", minPrice:"", maxPrice:"", sort:"high", priced:"", offset:0});
 function retailQuery(withPage=true) {
   const values = retailDefaults();
   const params = new URLSearchParams();
@@ -79,7 +79,7 @@ function retailView() {
     ${catalogSearch("retail",r.q,"Модель, память или цвет",false)}
     <div class="retail-options">
       <select id="retailCategory" aria-label="Категория"><option value="">Все категории</option>${cat.categories.map(c=>`<option value="${esc(c.id)}" ${r.category===c.id?"selected":""}>${esc(c.title)} · ${c.count}</option>`).join("")}</select>
-      <select id="retailSort" aria-label="Сортировать">${[["stock","По наличию"],["low","Дешевле"],["high","Дороже"],["series","По сериям"]].map(([key,name])=>`<option value="${key}" ${key===r.sort?"selected":""}>${name}</option>`).join("")}</select>
+      <select id="retailSort" aria-label="Сортировать">${[["high","Дороже"],["low","Дешевле"],["stock","По наличию"],["series","По сериям"]].map(([key,name])=>`<option value="${key}" ${key===r.sort?"selected":""}>${name}</option>`).join("")}</select>
     </div>
     <div class="card" id="retailFilters" hidden>
       <div class="filter-grid">

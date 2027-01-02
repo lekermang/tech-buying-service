@@ -45,7 +45,7 @@
     return `<section class="sub-card"><b>Яндекс Пэй · ${money(pay.amount)}</b>
       <p role="status">${pay.test?"Тест · ":""}${ypLabels[pay.state]||"Статус уточняется"}</p>
       ${active?'<p>После списания не платите повторно. Статус сверяется автоматически.</p>':""}
-      ${active&&pay.url?`<button class="sub-button" data-sub="ypresume" data-link="${clean(pay.url)}">Вернуться к оплате</button>`:""}
+      ${active&&pay.url?`<button class="sub-button" data-sub="ypresume" data-test="${pay.test?"yes":"no"}" data-link="${clean(pay.url)}">Вернуться к оплате</button>`:""}
       ${active?`<button class="sub-link" data-sub="ypcheck" data-id="${clean(pay.id)}">Проверить оплату</button>`:""}
       <p role="status" data-feedback></p></section>`;
   }
@@ -56,9 +56,10 @@
       ${item.payment?pendingCard(item.payment):""}
       ${!item.payment||["cancelled","tested"].includes(item.payment.state)?choice(item,"retail",item):""}</section>`;
   }
-  function goToPay(url){
+  function goToPay(url,test){
     const u=new URL(url);
-    if(!["https://pay.yandex.ru","https://sandbox.pay.yandex.ru"].includes(u.origin)||u.username||u.password)
+    const origins=test?["https://sandbox.pay.yandex.ru","https://sandbox.pay.ya.ru"]:["https://pay.yandex.ru","https://pay.ya.ru"];
+    if(!origins.includes(u.origin)||u.username||u.password||!url.startsWith(u.origin+"/")||/[\s\\]/.test(url))
       throw Error("Ссылка не подтверждена. Проверьте заказ.");
     if(window.WebApp?.openLink)window.WebApp.openLink(u.href);
     else location.assign(u.href);
@@ -153,7 +154,7 @@
     const scope=t.closest("details");
     const verified=!!scope?.querySelector("[data-verified]")?.checked;
     let result;
-    if(sub==="ypresume")return goToPay(t.dataset.link);
+    if(sub==="ypresume")return goToPay(t.dataset.link,t.dataset.test==="yes");
     if(sub==="ypstart"||sub==="ypcheck"){
       if(t.disabled)return;
       const mail=t.closest("[data-yp]")?.querySelector("[data-ypmail]");
@@ -163,7 +164,7 @@
         const r=sub==="ypcheck"?await post("yapay/check",{id}):await post("yapay/start",{
           kind:t.dataset.kind,orderId:id,tariff:plan,email:mail.value.trim(),intent:t.dataset.intent,
           expected:Number(amount),days:Number(t.dataset.days)});
-        if(r.ok&&r.payment?.url)goToPay(r.payment.url);
+        if(r.ok&&r.payment?.url)goToPay(r.payment.url,r.payment.test);
         if(t.isConnected)await refresh();
         if(!r.ok)notify(r.message||"Откройте заказ повторно.");
       }catch{notify("Проверьте статус заказа. Не платите повторно.");}

@@ -295,7 +295,7 @@ export function createMarketServer({
             retailUpdatedAt: state.retail?.suppliers?.danel?.lastUpdate || null,
           };
         });
-        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.35", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
+        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.37", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
       }
       if (req.method === "GET" && url.pathname === "/api/meta") {
         return send(res, 200, { ok: true, roles: ROLES, categories: CATEGORIES, botLink: "https://max.ru/id402810962699_bot", miniAppConnected: Boolean(publicBaseUrl), requireMaxAuth });
@@ -505,7 +505,8 @@ export function createMarketServer({
         return send(res, 200, result);
       }
       if (req.method === "GET" && url.pathname === "/api/retail/catalog") {
-        const result = await readRetail((state) => listRetailCatalog(state, Object.fromEntries(url.searchParams)));
+        const query = { sort: "high", ...Object.fromEntries(url.searchParams) };
+        const result = await readRetail((state) => listRetailCatalog(state, query));
         return send(res, 200, result);
       }
       if (req.method === "GET" && url.pathname === "/api/retail/item") {
