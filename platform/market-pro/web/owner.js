@@ -45,8 +45,9 @@ async function render() {
       <button class="btn" id="ownerPrices">Собрать прайс от закупки</button>
       <button class="btn ghost" id="ownerChannel">Подготовить пост для MAX</button>
       <small id="deskStatus" role="status"></small>
+      ${Danel.panel()}
       <details><summary>Обновить цены и наличие</summary>
-        <p>Автозагрузка · ${retail.feedEnabled ? "раз в 15 минут" : "источник не подключён"}</p>
+        ${retail.feedEnabled ? "<p>Дополнительная выгрузка каждые 15 минут</p>" : ""}
         ${retail.feedEnabled ? `<p>${esc(retail.feed?.message || "Ожидаем первую проверку")} ${esc(MarketPrices.date(retail.feed?.checkedAt))}</p>
         <button class="btn" id="fetchFeed">Загрузить прайс сейчас</button>` : ""}
         <label class="field">Вставьте прайс поставщика<textarea id="retailPriceText" placeholder="Категория: iPhone 17&#10;17 Pro 256 Black — 105 000 ₽ ✅"></textarea></label>
@@ -260,6 +261,7 @@ box.addEventListener("input", e => {
 });
 box.onclick = async (e) => {
   const t = e.target.closest("button") || e.target;
+  if(t.dataset.danel) return Danel.handle(t,api);
   if(t.dataset.answer) {
     const id=t.dataset.answer;
     const text=document.getElementById("ans_"+id).value;

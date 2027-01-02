@@ -1031,6 +1031,7 @@ async function profileView() {
   return `
     ${state.notice ? `<p class="notice">${esc(state.notice)}</p>` : ""}
     ${MarketSubscription.summary(state.me)}
+    ${state.me.manage ? Danel.panel() : ""}
     ${Club.profile(mine.listings || [])}
     <div class="card">
       <div class="profile-head"><span>${icon("profile")}</span><div><h2>${esc(user.name)}</h2>
@@ -1433,6 +1434,7 @@ async function share(text, link) {
 
 async function onAction(t) {
   dismissToast();
+  if (t.dataset.danel && state.me?.manage) return Danel.handle(t,api);
   if (t.dataset.question) return sendQuestion(t.dataset.question);
   if (t.id==="askRegister"){state.afterQuestion=true;state.joinProfile=true;state.entry="seller";state.view="home";state.returnToLot=false;return render()}
   if (t.dataset.motorsell) return motorStart();
