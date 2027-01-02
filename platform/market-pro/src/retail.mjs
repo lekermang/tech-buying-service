@@ -161,13 +161,14 @@ export function applyRetailImport(state, items = [], meta = {}) {
       skipped++;
       continue;
     }
+    const supplierStock = raw.stock === "unavailable" && current?.kalugaQty > 0 ? "ask" : raw.stock;
     const next = applyPrice(
       {
         ...(current || {}),
         ...raw,
         id: current?.id || makeId("rtl"),
         key,
-        stock: raw.askPrice ? "ask" : raw.stock || "preorder",
+        stock: meta.danelStock ? supplierStock : raw.askPrice ? "ask" : raw.stock || "preorder",
         kalugaQty: current?.kalugaQty || 0,
         photos: current?.photos || [],
         photoSource: raw.photoSource || current?.photoSource || "",
@@ -246,6 +247,7 @@ export function publicRetailProduct(retail, item, now = Date.now()) {
   const outdated = stale(retail, item, now);
   // One retail rule for cards, orders, sharing and exports, even on legacy imports.
   const price = outdated || item.askPrice ? null : retailFromSupplier(item.supplierPrice, DEFAULT_MARKUP);
+  const stock = item.kalugaQty > 0 ? "kaluga" : outdated ? "ask" : item.stock;
   return {
     id: item.id,
     title: item.title,
@@ -260,8 +262,8 @@ export function publicRetailProduct(retail, item, now = Date.now()) {
     kit: item.kit,
     retailPrice: price,
     askPrice: price == null,
-    stock: item.kalugaQty > 0 ? "kaluga" : item.stock,
-    stockLabel: STOCK_LABEL[item.kalugaQty > 0 ? "kaluga" : item.stock] || item.stock,
+    stock,
+    stockLabel: outdated && stock !== "kaluga" ? "Наличие уточняется" : STOCK_LABEL[stock] || stock,
     city: "Калуга",
     photos: item.photos?.length ? item.photos : item.photoSource ? [`/retail-photo/${item.id}`] : [fallbackFor(item)],
     photoNote: item.photoSource || item.photos?.length ? (item.photoNote || "фото из разрешённого каталога модели") : "нейтральная заглушка категории",

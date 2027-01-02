@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DanEL · MARKET PRO</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f9;color:#14263f;font:16px/1.5 "Segoe UI",Arial,sans-serif}
+main{width:min(94%,760px);margin:5vh auto 40px}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px;font-weight:750;font-size:15px;letter-spacing:.04em}
+.logo{display:inline-grid;place-items:center;width:34px;height:34px;background:#0667ea;color:white;border-radius:12px;margin-right:8px;font-size:20px}
+.hero{background:radial-gradient(ellipse at top right,#1642c5 0,transparent 58%),linear-gradient(115deg,#0d1930,#123d77);color:white;position:relative;overflow:hidden;padding:32px;border-radius:26px 26px 0 0}
+.hero small{font-weight:600;letter-spacing:.1em;color:#a6d9fc}.hero p{color:#d8e8ff;margin-bottom:0}
+h1,h2,p{margin:0 0 14px}h1{font-size:clamp(28px,6vw,43px);letter-spacing:-.04em;margin:8px 0 2px;line-height:1.15}
+h2{font-size:22px;letter-spacing:-.025em;line-height:1.24}
+.card{background:white;padding:28px 32px;border-radius:0 0 26px 26px;box-shadow:0 14px 40px #0921530c}
+#msg{background:#edf5ff;border-radius:13px;padding:12px 16px;color:#0a4a9a;margin-bottom:20px}
+#msg:empty,[hidden]{display:none!important}.grid{display:grid;grid-template-columns:1fr 1.5fr;gap:12px}
+a{color:#085ac1;text-decoration:none;font-weight:600}small,.sub,footer{font-size:14px;color:#546782}
+label{display:block;font-weight:600;font-size:14px}input{width:100%;margin:7px 0 16px;border:1px solid #cad6e6;background:#f8fafd;border-radius:13px;padding:14px;font:inherit;color:#132d50}
+button{border:none;background:#065fd9;color:white;font:600 16px 'Segoe UI',sans-serif;min-height:48px;padding:12px 20px;cursor:pointer;border-radius:14px}
+button:disabled{opacity:.55;cursor:progress}button.alt{background:#eef3f8;color:#21466e}
+button:focus-visible,input:focus-visible{outline:3px solid #0da7c3;outline-offset:2px}.wide{width:100%}
+#qrpic{display:block;width:min(254px,100%);margin:4px auto;image-rendering:pixelated}
+.pill{display:inline-flex;align-items:center;gap:8px;background:#dcf4ef;color:#00664c;padding:6px 12px;border-radius:20px;font-size:13px}
+.pill:before{content:"";width:8px;height:8px;border-radius:50%;background:#119d71}
+footer{padding:17px 2px}ol{padding-left:22px}li{margin:7px 0}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:15px}
+.stats div{background:#f3f6fa;border-radius:16px;padding:14px;min-width:0}.stats b{font-size:26px;display:block}
+#publisher{font-weight:650}input[type=checkbox]{width:auto;margin:0 7px 0 0;vertical-align:middle;accent-color:#0863d9}
+#running label{margin:14px 0}#code{font:600 19px monospace;letter-spacing:.08em;text-transform:uppercase}
+#end{font-size:14px;padding:8px 12px;min-height:36px;border:1px solid #c9d5e5}
+@media(max-width:540px){main{margin:22px auto}.grid{grid-template-columns:1fr}.card,.hero{padding:20px}.stats div{padding:10px}.stats small{font-size:12px}.stats{gap:6px}header{font-size:13px}}
+</style></head>
+<body><main>
+<header><div><span class="logo">M</span>MARKET PRO</div><span class="pill" id="state">На этом компьютере</span></header>
+<div class="hero"><small>НОВАЯ ТЕХНИКА &nbsp; / &nbsp; TELEGRAM</small>
+<h1>Прайс DanEL</h1><p>Проверка раз в 15 минут &nbsp; · &nbsp; Розница +3 000 ₽</p></div>
+<div class="card">
+<div id="msg" role="status"></div>
+<section id="start" hidden>
+<h2>1. Подключите Telegram</h2>
+<p>Создайте своё приложение в <a href="https://my.telegram.org/apps" target="_blank" rel="noopener noreferrer">Telegram API ↗</a>. Если оно уже есть, перейдите к последнему шагу.</p>
+<ol class="sub"><li>Войдите на my.telegram.org и откройте API development tools.</li>
+<li>Введите название, например Market Prices, и уникальное короткое имя латиницей. Выберите Desktop.</li>
+<li>Перенесите два значения ниже. Они сохраняются на этом ПК под вашей учётной записью Windows.</li></ol>
+<div class="grid"><label>App api_id<input id="app" inputmode="numeric" autocomplete="off"></label>
+<label>App api_hash<input type="password" id="hash" autocomplete="off"></label></div>
+<button class="wide" id="login">Показать QR для входа</button>
+</section>
+<section id="wait" hidden><h2>Проверяем подключение…</h2></section>
+<section id="qr" hidden><h2>2. Войдите по QR-коду</h2><p>На телефоне откройте Telegram → Настройки → Устройства → Подключить устройство. Сканируйте код только с экрана своего компьютера.</p>
+<img id="qrpic" alt="Одноразовый QR-код Telegram"><p class="sub">Сеанс Telegram даёт доступ к аккаунту. Программа ищет только группу «DanEL bot» и не отправляет сообщения. Проверить и завершить сеанс можно в «Устройствах».</p></section>
+<section id="password" hidden><h2>Двухэтапная защита</h2><p>Переключитесь в окно консоли MARKET PRO. Введите там пароль Telegram и нажмите Enter. Ввод не отображается. Никому не передавайте пароль.</p></section>
+<section id="pair" hidden>
+<h2>3. Разрешите обновление цен</h2>
+<p id="publisher"></p><p id="preview" class="sub"></p>
+<p>В мини-приложении MAX откройте <b>Профиль → Прайс DanEL → Подключение и статус → Получить код для ПК</b>.</p>
+<label>Одноразовый код на 10 минут<input id="code" autocomplete="off" spellcheck="false" maxlength="24" placeholder="0000 0000 0000 0000"></label>
+<p class="sub">Проверьте автора. При подключении начнётся загрузка товарных строк. Устаревшие данные не продлевают срок действия цен.</p>
+<button id="activate" class="wide">Подключить и обновить витрину</button></section>
+<section id="running" hidden><h2>Обновление на этом ПК</h2>
+<div class="stats"><div><small>Разделов</small><b id="cats">—</b></div><div><small>Обработано</small><b id="rows">—</b></div><div><small>Изменений</small><b id="changed">—</b></div></div>
+<p id="summary"></p><p id="next" class="sub"></p>
+<button id="sync">Проверить сейчас</button><label><input id="auto" type="checkbox">Запускать при входе в Windows</label>
+<p class="sub">Вкладку можно закрыть. Оставьте окно программы свёрнутым. Чтобы снова открыть панель, нажмите Enter в окне программы.</p></section>
+<section id="retry" hidden><button id="discover">Проверить группу заново</button></section>
+<section id="stopped" hidden><p>Для нового запуска откройте START.cmd.</p></section>
+</div>
+<footer><p>Данные входа остаются на вашем ПК. В магазин передаются категории, строки прайса, время публикации и номера фото. Другие чаты и личные данные в магазин не передаются.</p>
+<div class="bar"><button id="end" class="alt">Остановить программу</button><button id="unlink" class="alt" hidden>Выйти и удалить профиль с ПК</button></div></footer>
+</main><script>
+const el=id=>document.getElementById(id);
+const secret=location.hash.slice(1);history.replaceState(null,"","/");
+let prevStage="",stopping=false;
+async function request(action,data={}){
+ const resp=await fetch("/"+action,{method:"POST",headers:{"X-Local":secret,"Content-Type":"application/json"},body:JSON.stringify(data),cache:"no-store"});
+ if(!resp.ok)throw Error(); return resp.json();
+}
+function update(s){
+ const change=prevStage!==s.stage;
+ prevStage=s.stage;
+ for(const sec of document.querySelectorAll("section"))sec.hidden=sec.id!==s.stage;
+ el("msg").textContent=s.message||"";
+ el("state").textContent=s.stage==="running"?"Программа запущена":"На этом компьютере";
+ if(s.stage==="qr"){
+   const src="data:image/svg+xml;base64,"+s.picture;
+   if(el("qrpic").src!==src)el("qrpic").src=src;
+ }else el("qrpic").removeAttribute("src");
+ el("unlink").hidden=!["retry","running","pair"].includes(s.stage);
+ if(s.stage==="pair"){
+  el("publisher").textContent="DanEL bot · Автор — "+s.name;
+  el("preview").textContent=s.categories+" разд. · "+s.rows+" позиций · "+s.date;
+ }
+ if(s.stage==="running"){
+  const r=s.result; el("cats").textContent=s.categories??"—"; el("rows").textContent=r?.rows??"—";
+  el("changed").textContent=r?r.added+r.changed+r.removed:"—";
+  el("summary").textContent=r?"Последний прайс · "+s.date+". Без изменений — "+r.same+" разд., устарело — "+r.expired+", отклонено — "+r.rejected+", частично — "+r.partial+".":"";
+  el("next").textContent="Следующая проверка в "+new Date(s.due*1000).toLocaleTimeString("ru-RU",{timeZone:"Europe/Moscow"})+" мск";
+  el("auto").checked=s.auto;
+ }
+ if(change&&s.stage!=="pair")el("code").value="";
+ for(const btn of document.querySelectorAll("button,input[type=checkbox]"))btn.disabled=!!s.busy;
+}
+const fail=()=>{el("msg").textContent="Панель закрыта. Нажмите Enter в окне программы или снова запустите START.cmd.";el("state").textContent="Нет связи с программой"};
+async function poll(){
+ if(stopping)return;
+ try{update(await request("status"));setTimeout(poll,1200)}catch{fail()}
+}
+async function send(action,data){try{await request(action,data)}catch{fail()}}
+el("login").onclick=()=>{send("login",{app:el("app").value.trim(),hash:el("hash").value.trim()});el("hash").value=""};
+el("activate").onclick=()=>send("activate",{code:el("code").value});
+el("auto").onchange=()=>send("startup",{enabled:el("auto").checked});
+el("end").onclick=()=>{stopping=true;send("stop");update({stage:"stopped"})};
+el("unlink").onclick=()=>{if(confirm("Завершить этот сеанс Telegram и удалить локальный профиль? В MAX отдельно отключите компьютер."))send("unlink")};
+for(const id of ["sync","discover"])el(id).onclick=()=>send(id);
+poll();
+</script></body></html>

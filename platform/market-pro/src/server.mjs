@@ -143,6 +143,7 @@ import {
 import { importPriceText, previewImport } from "./retail-import.mjs";
 import { fallbackFor, photoMatchReport, resolveTelegramPhoto } from "./photo-match.mjs";
 import { checkAllowedSources, supplierMonitorDue } from "./supplier-monitor.mjs";
+import { acceptsDanel, manageDanel, pairDanel, syncDanel } from "./danel.mjs";
 import { acceptFeed, fetchFeed } from "./retail-feed.mjs";
 import { retailMarketingKit } from "./retail-marketing.mjs";
 import { flushMaxOutbox, maxDeliveryReport, notifyOwner, queueOwnerNotice } from "./notify.mjs";
@@ -291,7 +292,7 @@ export function createMarketServer({
             retailUpdatedAt: state.retail?.suppliers?.danel?.lastUpdate || null,
           };
         });
-        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.36", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
+        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.37", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
       }
       if (req.method === "GET" && url.pathname === "/api/meta") {
         return send(res, 200, { ok: true, roles: ROLES, categories: CATEGORIES, botLink: "https://max.ru/id402810962699_bot", miniAppConnected: Boolean(publicBaseUrl), requireMaxAuth });
@@ -490,6 +491,28 @@ export function createMarketServer({
           for (const day of Object.keys(stats)) if (day < cutoff) delete stats[day];
         });
         return send(res,200,{ok:true});
+      }
+      if (url.pathname === "/api/danel/manage" && ["GET","POST"].includes(req.method)) {
+        const token=bearer(req);
+        const permitted=state=> Boolean(token && ((ownerToken && safeEqual(token,ownerToken))
+          || canReview(state,token,sessionUser(state,token))));
+        if (!await readRetail(permitted)) return send(res,403,{ok:false,code:"forbidden"});
+        const action=req.method==="GET" ? "status" : (await readBody(req))?.action;
+        const result=await (req.method==="GET"?readRetail:withState)(state=>
+          permitted(state) ? manageDanel(state,action) : {ok:false,code:"forbidden"});
+        return send(res,result.ok?200:result.code==="forbidden"?403:400,result);
+      }
+      if (req.method==="POST" && ["/api/danel/pair","/api/danel/sync"].includes(url.pathname)) {
+        const action=url.pathname.split("/").pop();
+        const value=bearer(req);
+        if (!value || !await readRetail(state=>acceptsDanel(state,action,value))) {
+          if (limitAuth("danel:"+ip)) return send(res,429,{ok:false,code:"rate"});
+          return send(res,401,{ok:false,code:"denied"});
+        }
+        const payload=action==="sync" ? await readBody(req) : null;
+        // Recheck the device inside the write transaction, including across instances.
+        const result=await withState(state=>action==="pair" ? pairDanel(state,value) : syncDanel(state,value,payload));
+        return send(res,result.ok?200:result.code==="denied"?401:400,result);
       }
       if (req.method === "GET" && url.pathname === "/api/retail/prices") {
         const rows = await readRetail(state => priceRows(state, Object.fromEntries(url.searchParams)));
