@@ -404,7 +404,16 @@ function retailOrderView() {
     </div>`;
 }
 
-function retailOrdersView() {
+async function retailOrdersView() {
+  if(state.session){
+    const result=await api("/api/yapay/orders");
+    if(result.ok && result.orders.length){
+      const guestIds=JSON.parse(localStorage.getItem("mp_retail_orders")||"[]").filter(x=>!result.orders.some(y=>y.id===x));
+      return '<div class="card"><h2>Мои заказы</h2>'+result.orders.map(MarketSubscription.retailRow).join("")+
+        guestIds.map(id=>'<p>Заявка на устройстве · '+esc(id)+'</p>').join("")+
+        '<button class="btn" data-view="retail">К каталогу</button></div>';
+    }
+  }
   const ids = JSON.parse(localStorage.getItem("mp_retail_orders") || "[]");
   return `<div class="card"><h2>Мои заказы</h2>${ids.map((id) => `<p data-myorder="${esc(id)}">${esc(id)}</p>`).join("") || "<p class='muted'>Заказов пока нет.</p>"}<button class="btn" data-view="retail">К каталогу</button></div>`;
 }
@@ -1906,8 +1915,12 @@ async function handleClick(e) {
 }
 
 document.getElementById("app").onclick = handleClick;
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden && document.querySelector('[data-sub="ypcheck"]') && ["pro","retailOrders"].includes(state.view))render();
+});
 
 function applyLaunch(payload) {
+  if(payload==="orders"){state.entry="";state.view="retailOrders";return;}
   if(payload==="auto"||payload==="ask"){state.entry=""; state.view=payload; return;}
   if(payload==="autosell"){state.entry="seller";state.motor={kind:"parts"};state.view="home";return;}
   if(/^lot_lst_[0-9a-f]{12}$/.test(payload)){state.entry="";state.listingId=payload.slice(4);state.lotOrigin="auto";state.view="lot";return;}

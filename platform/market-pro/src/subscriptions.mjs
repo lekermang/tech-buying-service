@@ -61,7 +61,7 @@ export function plans(settings, user = null, now = Date.now()) {
 
 export function expireBills(state, now = Date.now()) {
   for (const item of Object.values(state.invoices)) {
-    if (item.status !== "pending" || !(Date.parse(item.expiresAt) <= now)) continue;
+    if (item.yapayId || item.status !== "pending" || !(Date.parse(item.expiresAt) <= now)) continue;
     item.status = "expired";
     state.ownerQueue = state.ownerQueue.filter(row => row.invoiceId !== item.id);
   }
@@ -70,7 +70,7 @@ export function expireBills(state, now = Date.now()) {
 export function billView(invoice) {
   const {id,number,status,amountRub,discountRub,tariff,days,purpose,createdAt,expiresAt,
     receiptAt,paidAt,accessUntil,reviewNote,reviewedAt} = invoice;
-  return {id,number,status,amountRub,discountRub,tariff,days,purpose,createdAt,expiresAt,receiptAt,
+  return {...(invoice.yapayId?{online:true}:{}),id,number,status,amountRub,discountRub,tariff,days,purpose,createdAt,expiresAt,receiptAt,
     paidAt,accessUntil,reviewNote,reviewedAt};
 }
 
@@ -89,7 +89,7 @@ export function membership(state, user, tariff, details = false, now = Date.now(
   };
   if (details) {
     result.history = own.filter(i=>i!==open).slice(0,20).map(billView);
-    if (open?.status === "pending") result.bank = destination(state,open);
+    if (!open?.yapayId && open?.status === "pending") result.bank = destination(state,open);
   }
   return result;
 }
@@ -98,6 +98,7 @@ export function cancelBill(state, user, id) {
   if (!user) return fail("auth", "Войдите через MAX.");
   const bill = state.invoices[id];
   if (!bill || bill.userId !== user.id) return fail("not_found","Счёт не найден.");
+  if (bill.yapayId) return fail("online","Дождитесь статуса от Яндекс Пэй.");
   if (bill.status !== "pending") return fail("status","Статус изменился. Обновите страницу.");
   bill.status = "cancelled";
   bill.cancelledAt = nowIso();
@@ -126,14 +127,14 @@ export function ownerPayments(state, now = Date.now()) {
     revenue:paid.filter(b=>Date.parse(b.paidAt)>now-30*DAY).reduce((v,b)=>v+b.amountRub,0),
     waiting:pending.filter(b=>b.status==="receipt_uploaded").map(row),
     open:pending.filter(b=>b.status!=="receipt_uploaded").map(row),
-    recent:bills.filter(b=>["paid","rejected"].includes(b.status)).sort((a,b)=>Date.parse(b.reviewedAt||b.paidAt)-Date.parse(a.reviewedAt||a.paidAt)).slice(0,30).map(row),
+    recent:bills.filter(b=>["paid","rejected","partial","refunded","tested"].includes(b.status)).sort((a,b)=>Date.parse(b.reviewedAt||b.paidAt)-Date.parse(a.reviewedAt||a.paidAt)).slice(0,30).map(row),
   };
 }
 
 // A number typed by the customer cannot establish that the bank credited a transfer.
 // Only the owner's statement reference can reserve a credit, once across all accounts.
 export function checkReview(state, bill, body) {
-  if (!bill || bill.status!=="receipt_uploaded" || (bill.revision || 0)!==body.revision)
+  if (!bill || bill.yapayId || bill.status!=="receipt_uploaded" || (bill.revision || 0)!==body.revision)
     return fail("changed","Сведения о платеже изменились. Обновите список.");
   if (body.action === "confirm") {
     const ref = String(body.bankReference || "").normalize("NFKC").replace(/[\s-]/g,"").toUpperCase();

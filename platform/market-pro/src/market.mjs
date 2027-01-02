@@ -745,7 +745,7 @@ export function becomeProfessional(state, user, role, now = Date.now()) {
   return {ok:true};
 }
 
-export function createInvoice(state, user, tariffCode = "PRO", now = Date.now()) {
+export function createInvoice(state, user, tariffCode = "PRO", now = Date.now(), online=false) {
   if (!user || user.status !== "active") return fail("auth","Нужен активный профиль.");
   if (isPrivateSeller(user)) return fail("seller_free", "Для личных продаж подписка не нужна.");
   if (isSuperOwner(state,user)) return fail("owner","Владельцу оплачивать доступ не нужно.");
@@ -754,6 +754,7 @@ export function createInvoice(state, user, tariffCode = "PRO", now = Date.now())
   if (!plan) return fail("tariff","Этот тариф недоступен.");
   const open = Object.values(state.invoices).find(i=>i.userId===user.id && OPEN_INVOICE.includes(i.status));
   if (open) {
+    if (online || open.yapayId) return fail("open","Завершите текущий платёж в разделе «Подписка».");
     if (open.tariff !== tariffCode) return fail("open","У вас уже есть другой счёт. Проверьте его в профиле.");
     return {ok:true,invoice:open,bank:open.status==="pending" ? destination(state,open) : undefined,reused:true};
   }
@@ -761,18 +762,19 @@ export function createInvoice(state, user, tariffCode = "PRO", now = Date.now())
     if (!user.tariffUntil) return fail("unlimited","Доступ уже открыт без ограничения срока.");
     if (user.tariff!==tariffCode) return fail("active","До конца действующего тарифа можно продлить его без потери дней.");
   }
-  const bank = newDestination(state.settings);
+  const bank = online ? {method:"yapay"} : newDestination(state.settings);
   if (!bank) return fail("bank","Получатель не настроен. Обратитесь в поддержку.");
   const number = `MP-${++state.seq.invoice}`;
   const invoice = {
     id:makeId("inv"), number, userId:user.id, tariff:plan.code, days:plan.days, destination:bank,
     amountRub:plan.amountRub, discountRub:plan.discountRub, purpose:`MARKET PRO ${number}`,
-    status:"pending", revision:0, createdAt:nowIso(now), expiresAt:nowIso(now+3*DAY),
+    status:"pending", revision:0, createdAt:nowIso(now), expiresAt:nowIso(now+(online?1800000:3*DAY)),
     receiptHash:null, receiptNote:"",
   };
   state.invoices[invoice.id] = invoice;
   state.ownerQueue.unshift({type:"payment",invoiceId:invoice.id,createdAt:nowIso(now)});
   audit(state,user.id,"invoice",{invoiceId:invoice.id,amount:invoice.amountRub});
+  if (online) return {ok:true,invoice};
   notify(state,user.id,"invoice",`Счёт ${number} за ${plan.code} на ${plan.amountRub} ₽. Реквизиты и статус доступны в профиле, в разделе «Подписка».`);
   notifyOwner(state,"invoice",`Создан счёт ${number} · ${plan.code} · ${plan.amountRub} ₽. Ожидается перевод.`);
   return {ok:true,invoice,bank};
@@ -782,6 +784,7 @@ export function attachReceipt(state, user, invoiceId, receiptText, now = Date.no
   if (!user || user.status !== "active") return fail("auth","Войдите в активный профиль.");
   const invoice = state.invoices[invoiceId];
   if (!invoice || invoice.userId!==user.id) return fail("not_found","Счёт не найден.");
+  if (invoice.yapayId) return fail("online","Сверка доступна только через Яндекс Пэй.");
   if (invoice.status === "paid") return fail("already_paid","Счёт уже оплачен.");
   if (invoice.status === "receipt_uploaded") return {ok:true,invoice,activated:false,reused:true};
   expireBills(state,now);
@@ -819,6 +822,7 @@ export function reviewTransfer(state, body, actor, now = Date.now()) {
 export function reviewInvoice(state, invoiceId, action, now=Date.now(), checked={}, actor="owner") {
   const invoice=state.invoices[invoiceId];
   if (!invoice) return fail("not_found","Счёт не найден.");
+  if (invoice.yapayId) return fail("online","Платёж проверяет Яндекс Пэй.");
   if (invoice.status==="paid") return fail("already_paid","Счёт уже подтверждён.");
   if (invoice.status!=="receipt_uploaded") return fail("status","Нет перевода на проверке.");
   const user=state.users[invoice.userId];
@@ -837,6 +841,21 @@ export function reviewInvoice(state, invoiceId, action, now=Date.now(), checked=
     notify(state,user.id,"invoice",`${status} · ${invoice.number}. Откройте «Подписка» в профиле. Не платите повторно.`);
     return {ok:true,invoice};
   }
+  return activatePaidPlan(state,invoice,user,now,checked);
+}
+
+// Provider verification stays on the server. No HTTP handler takes a paid flag.
+export function settleYandexSubscription(state,invoice,user,now){
+  if(!invoice?.yapayId||invoice.status!=="pending"||invoice.userId!==user.id||user.status!=="active"||
+     isPrivateSeller(user)||isSuperOwner(state,user))return false;
+  if(user.tariff!=="FREE" && (!user.tariffUntil || (Date.parse(user.tariffUntil)>now&&user.tariff!==invoice.tariff)))return false;
+  invoice.reviewedAt=nowIso(now);
+  invoice.reviewedBy="yapay";
+  state.ownerQueue=state.ownerQueue.filter(row=>row.invoiceId!==invoice.id);
+  return activatePaidPlan(state,invoice,user,now,{}).ok;
+}
+
+function activatePaidPlan(state,invoice,user,now,checked){
   const base=Math.max(now,Date.parse(user.tariffUntil)||0,Date.parse(user.trialUntil)||0);
   invoice.status="paid";
   invoice.paidAt=nowIso(now);

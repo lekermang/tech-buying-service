@@ -110,6 +110,7 @@ async function render() {
       ${retail.stale ? "<p>Цены устарели и не выдаются покупателю как текущие.</p>" : ""}
       <h3>Заказы</h3>
       ${(retail.orders || []).slice(0, 20).map((order) => `<p><b>${esc(order.number)}</b> · ${esc(order.name)} · ${esc(order.phone)} · ${esc(order.title)} · ${esc(order.status)}
+        ${order.yapayStatus?`<br>Яндекс Пэй · ${esc(({paid:"оплачен",pending:"на проверке",review:"требуется проверка",tested:"тест",refunded:"возврат",partial:"частичный возврат",cancelled:"отменён"})[order.yapayStatus]||"уточнить")}`:""}
         <br>Розница ${esc(order.retailPriceAtOrder || "уточнить")} · закупка ${esc(order.supplierPriceAtOrder || "уточнить")} · маржа ${esc(order.margin || "уточнить")}
         <button class="btn" data-retailstatus="${esc(order.id)}" data-status="accepted">Принять</button>
         <button class="btn ghost" data-retailstatus="${esc(order.id)}" data-status="confirmed">Подтвердить</button>

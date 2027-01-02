@@ -448,6 +448,14 @@ export function updateRetailOrder(state, orderId, status, now = Date.now()) {
   const order = retail.orders[orderId];
   if (!order) return fail("not_found", "Заказ не найден.");
   const product = retail.products[order.productId];
+  if (["pending","review","partial"].includes(order.yapayStatus)) return fail("payment","Сначала дождитесь сверки оплаты заказа.");
+  if (order.yapayStatus==="paid" && (status!=="issued" || order.status==="issued"))
+    return fail("payment","Заказ уже оплачен. Сначала сверьте выдачу или возврат.");
+  if (order.yapayStatus==="refunded" && status==="issued")return fail("refund","По заказу оформлен возврат.");
+  if (status==="issued") {
+    const held=Object.values(retail.orders).filter(x=>x.id!==order.id&&x.productId===order.productId&&x.status!=="issued"&&["pending","review","paid","partial"].includes(x.yapayStatus)).length;
+    if(held && (!Number.isSafeInteger(order.qty)||order.qty<1||!(product?.kalugaQty>=held+order.qty)))return fail("reserved","Остаток зарезервирован для другого заказа.");
+  }
   if (status === "confirmed" && product && product.supplierPrice !== order.supplierPriceAtOrder) {
     return fail("price_changed", "Закупочная цена изменилась. Нужно согласие покупателя, цена заказа сама не меняется.");
   }

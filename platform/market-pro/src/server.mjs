@@ -1,3 +1,4 @@
+import {yandexPay} from "./yapay.mjs";
 import fs from "node:fs/promises";
 import http from "node:http";
 import { pipeline } from "node:stream/promises";
@@ -150,6 +151,7 @@ import { flushMaxOutbox, maxDeliveryReport, notifyOwner, queueOwnerNotice } from
 const webDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../web");
 
 export function createMarketServer({
+  paymentEnv = process.env, paymentTransport = globalThis.fetch,
   dataDir,
   botToken = process.env.MAX_BOT_TOKEN || "",
   ownerToken = process.env.MARKET_OWNER_TOKEN || "",
@@ -223,6 +225,8 @@ export function createMarketServer({
     queue = run.catch(() => {});
     return run;
   };
+
+  const yapay=yandexPay(withState,{requireMaxAuth,env:paymentEnv,transport:paymentTransport});
 
   // Fetch outside the state queue so a slow price source cannot block customer requests.
   let pendingFeed;
@@ -626,11 +630,20 @@ export function createMarketServer({
       if (req.method === "GET" && url.pathname === "/api/plans") {
         return send(res,200,await readRetail(state=>({ok:true,trialDays:state.settings.trialDays,offers:plans(state.settings)})));
       }
+      if (req.method==="GET" && url.pathname==="/api/yapay/orders") {
+        const response=await yapay.orders(bearer(req));
+        return send(res,response.ok?200:401,response);
+      }
+      if (req.method==="POST" && ["/api/yapay/start","/api/yapay/check"].includes(url.pathname)) {
+        const body=await readBody(req);
+        const response=url.pathname.endsWith("/check") ? await yapay.check(bearer(req),body?.id) : await yapay.start(bearer(req),body);
+        return send(res,response.ok?200:400,response);
+      }
       if (req.method === "GET" && url.pathname === "/api/subscription") {
         const result = await withState(state=>{
           const user = sessionUser(state,bearer(req));
           if (!user) return {ok:false,code:"auth"};
-          return {ok:true,...membership(state,user,tariffOf(state,user),true)};
+          return {ok:true,...membership(state,user,tariffOf(state,user),true),yapay:yapay.subscription(state,user)};
         });
         return send(res,result.ok?200:401,result);
       }
@@ -1308,6 +1321,11 @@ export function createMarketServer({
   const retailTick = () => withState((state) => (supplierMonitorDue(state) ? checkAllowedSources(state) : { ok: true })).catch(() => {});
   server.retailTimer = setInterval(retailTick, 60 * 1000);
   server.on("close", () => clearInterval(server.retailTimer));
+  if (yapay.enabled) {
+    const timer=setInterval(()=>yapay.tick().catch(()=>console.warn("Яндекс Пэй. Требуется повторная сверка.")),10000);
+    timer.unref();
+    server.once("close",()=>clearInterval(timer));
+  }
   return server;
 }
 
@@ -1405,6 +1423,7 @@ function send(res, status, body) {
     "access-control-allow-headers": "content-type, authorization, x-market-token",
     "access-control-allow-methods": "GET, POST, OPTIONS",
     ...securityHeaders(),
+    "cache-control":"private, no-store",
   });
   res.end(status === 204 ? "" : JSON.stringify(body));
 }
