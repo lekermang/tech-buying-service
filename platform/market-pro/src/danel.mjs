@@ -52,6 +52,10 @@ export function pairDanel(state, code, now=Date.now(), client="pc") {
   return {ok:true,device};
 }
 
+const androidGroup = "андроид смартфоны";
+const androidBrand = model => /^(vivo|motorola|iqoo|tecno|oukitel|infinix)\s/i.test(model)
+  ? ({vivo:"Vivo",motorola:"Motorola",iqoo:"iQOO",tecno:"Tecno",oukitel:"OUKITEL",infinix:"Infinix"})[model.split(" ")[0].toLowerCase()]
+  : "";
 const unsafe = /[\u0000-\u001f<>@|]|https?:|www\.|(?:t\.me|vk\.ru)\/|(?:\+?7|8)[\s().-]*(?:\d[\s().-]*){10}/iu;
 const suffix = /(?:\s+[-–—]\s*|[-–—]\s+)(цен[уы]\s+уточняйте|нет в наличии|нет|распродано|\d{1,3}(?: \d{3})+|\d{2,8})\s*(?:₽|руб\.?)?\s*(✅|🚗|❌)?$/iu;
 
@@ -79,6 +83,7 @@ function parseGroup(group, updatedAt) {
       photo:row.photo?"https://t.me/appledysonphoto/"+row.photo:"",
     });
     if (!item || item.model.length>160 || item.supplierPrice!==(ask?null:value)) return null;
+    if (normalize(category)===androidGroup && androidBrand(item.model)) item.brand=androidBrand(item.model);
     if (gone) item.stock="unavailable";
     else if (ask && m[2]) item.stock=m[2]==="✅"?"supplier":"preorder";
     delete item.raw;
@@ -139,6 +144,30 @@ export function syncDanel(state, token, body, now=Date.now()) {
   for (const entry of candidates) {
     if (entry.invalid) { conflicts.push(sets.get(entry.id).category); result.rejected++; continue; }
     const {id,at,sent,items,existing}=entry;
+    // A previous HTML import inherited the Pixel heading for unrelated phones.
+    // Only reconcile a confirmed model/region/SIM match in these two DanEL lists.
+    if (normalize(sets.get(id).category)===androidGroup) {
+      const confirmed=items.filter(p=>p.brand && p.brand===androidBrand(p.model));
+      for(const row of confirmed) {
+        const exact=byKey.get(productKey(row));
+        const legacy=["Google",""].map(brand=>byKey.get(productKey({...row,brand})))
+          .filter(p=>p && p.source==="danel" && p.category==="other" && !p.kalugaQty &&
+            !["sold","unavailable"].includes(p.stock) && !seen.has(p.key) &&
+            ["vivo tecno infinix",androidGroup].includes(normalize(p.sourceCategory||"")) &&
+            Date.parse(p.updatedAt)<at*1000)
+          .sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
+        if(!exact && legacy.length) {
+          const recent=legacy.shift();
+          recent.brand=row.brand;
+          recent.sourceCategory=row.sourceCategory;
+          recent.key=productKey(row);
+        }
+        for(const duplicate of legacy) {
+          duplicate.stock="unavailable";
+          result.removed++;
+        }
+      }
+    }
     // Earlier HTML exports lost SIM headings followed by a row of flags. Enrich
     // an unambiguous exact variant in place, keeping links, watches and orders.
     const withoutSim=p=>productKey({...p,sim:"",model:p.model.replace(/[—–]/g,"-")});

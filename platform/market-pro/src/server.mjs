@@ -296,7 +296,7 @@ export function createMarketServer({
             retailUpdatedAt: state.retail?.suppliers?.danel?.lastUpdate || null,
           };
         });
-        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.39", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
+        return send(res, 200, { ok: true, published: Boolean(publicBaseUrl), product: "СКУПКА24 MARKET PRO", queue: 2, uiVersion:"0.9.40", maxAuth: Boolean(botToken), listings: sync.listings, retail: sync.retail, retailUpdatedAt: sync.retailUpdatedAt, lastSync: sync.lastSync?.at || sync.lastSync?.lastOkAt || null });
       }
       if (req.method === "GET" && url.pathname === "/api/meta") {
         return send(res, 200, { ok: true, roles: ROLES, categories: CATEGORIES, botLink: "https://max.ru/id402810962699_bot", miniAppConnected: Boolean(publicBaseUrl), requireMaxAuth });

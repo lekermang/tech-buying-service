@@ -9,7 +9,8 @@
   const clean = s => String(s || "").replace(/[\u0000-\u001f\s]+/g," ").trim().slice(0,200);
   const title = p => {
     const prefix = p.category?.startsWith("iphone-") && !/iphone/i.test(p.title) ? "iPhone " : "";
-    return clean(prefix + p.title + (p.sim && !p.title.toLowerCase().includes(p.sim.toLowerCase()) ? " · " + p.sim : ""));
+    const sim=({esim:"eSIM","nano+esim":"nano-SIM + eSIM","2sim":"2 SIM",wifi:"Wi-Fi",lte:"LTE"})[p.sim] || p.sim;
+    return clean(prefix + p.title + (sim && !p.title.toLowerCase().includes(p.sim.toLowerCase()) ? " · " + sim : ""));
   };
   function csvCell(value) {
     const cell = clean(value);

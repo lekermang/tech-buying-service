@@ -98,3 +98,27 @@ test("DanEL Web · одноразовый код, привязка без выв
   assert.equal((await request("manage",{"x-market-token":"test-only"},{action:"revoke"})).status,200);
   assert.equal((await request("web/preview",auth,{groups})).status,401);
 });
+test("DanEL Web · после переименования раздела остаётся свежая карточка Android с корректной маркой",()=>{
+  const {state,test}=connect();
+  const line="🇪🇺 Vivo X 8/256 Blue - 35000 ✅";
+  const old=parsePriceLine(line,{category:"Vivo Tecno Infinix",updatedAt:new Date((now-1000000)*1000).toISOString()});
+  const recent=parsePriceLine(line,{category:"Андроид смартфоны",section:"Pixel",updatedAt:new Date((now-3600)*1000).toISOString()});
+  assert.equal(recent.brand,"Google");
+  applyRetailImport(state,[old,recent],{full:false});
+  const id=priceRows(state).rows[0].id;
+  const groups=[{category:"Андроид смартфоны",complete:true,sent:now,at:now,rows:[{line}]}];
+  const r=test(groups);
+  assert.equal(r.removed,1);
+  assert.equal(test(groups,r.check).committed,true);
+  assert.equal(listRetailCatalog(state).total,1);
+  const p=priceRows(state).rows[0];
+  assert.equal(p.id,id);assert.equal(p.brand,"Vivo");assert.equal(p.base,38000);
+});
+test("Витрина · счётчики учитывают фильтр модели и позволяют сменить наличие",()=>{
+  const {state,test}=connect(), {groups}=parseBulletin(list());
+  test(groups,test(groups).check);
+  const cat=listRetailCatalog(state,{stock:"supplier",q:"Pro"});
+  assert.equal(cat.total,1);
+  assert.deepEqual(cat.stockCounts,{all:2,kaluga:0,supplier:1,preorder:1,ask:0});
+  assert.equal(listRetailCatalog(state,{q:"White"}).stockCounts.all,1);
+});

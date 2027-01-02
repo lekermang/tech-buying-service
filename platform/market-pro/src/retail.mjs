@@ -292,7 +292,7 @@ export function listRetailCatalog(state, query = {}, allRows = false) {
     maxPrice: prices.length ? Math.max(...prices) : 0,
   };
   if (query.brand) items = items.filter((item) => item.brand === query.brand);
-  if (query.stock) items = items.filter((item) => item.stock === query.stock);
+
   if (query.color) items = items.filter((item) => item.color === query.color);
   if (query.storage) items = items.filter((item) => item.storage === query.storage);
   if (query.sim) items = items.filter((item) => item.sim === query.sim);
@@ -305,6 +305,9 @@ export function listRetailCatalog(state, query = {}, allRows = false) {
   }
   if (query.minPrice) items = items.filter((item) => item.retailPrice && item.retailPrice >= Number(query.minPrice));
   if (query.maxPrice) items = items.filter((item) => item.retailPrice && item.retailPrice <= Number(query.maxPrice));
+  const stockCounts={all:items.length,kaluga:0,supplier:0,preorder:0,ask:0};
+  for (const p of items) if (Object.hasOwn(stockCounts,p.stock) && p.stock!=="all") stockCounts[p.stock]++;
+  if (query.stock) items=items.filter(item=>item.stock===query.stock);
   items.sort((a, b) => catalogRank(a.category) - catalogRank(b.category) || (STOCK_ORDER[a.stock] || 9) - (STOCK_ORDER[b.stock] || 9) || String(a.title).localeCompare(b.title, "ru"));
   if (query.sort === "low" || query.sort === "high") {
     const sign = query.sort === "low" ? 1 : -1;
@@ -331,6 +334,7 @@ export function listRetailCatalog(state, query = {}, allRows = false) {
     categories,
     brands: facets.brands,
     facets,
+    stockCounts,
     total: items.length,
     priced: items.filter(p => !p.askPrice && p.retailPrice > 0).length,
     expired: items.filter(p => p.stale).length,
