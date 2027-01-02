@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Проверка прайса · MARKET PRO</title>
+  <link rel="stylesheet" href="/danel-import.css?v=0.9.39">
+  <script type="module" src="/danel-import.js?v=0.9.39"></script>
+</head>
+<body>
+<main>
+  <header><span>MARKET <b>PRO</b></span><a href="/?startapp=shop">На витрину ↗</a></header>
+  <h1>Прайс DanEL</h1>
+  <div id="state" role="status">Проверяем подключение…</div>
+  <section id="pairing" hidden>
+    <h2>Подключить браузер</h2>
+    <p>Получите разовый код в профиле владельца, в разделе «Прайс DanEL». Подключение заменит предыдущее устройство. Код действует 10 минут.</p>
+    <label for="code">Код подключения</label>
+    <input id="code" type="password" maxlength="24" autocomplete="off" spellcheck="false">
+    <button id="activate">Подключить браузер</button>
+  </section>
+  <section id="upload" hidden>
+    <h2>Новая публикация</h2>
+    <p>Выберите JSON с товарными сообщениями одного выпуска. Из файла в магазин попадут только позиции, дата и номера фото.</p>
+    <label for="file">Файл прайса</label>
+    <input id="file" type="file" accept=".json,application/json">
+    <p id="fileInfo"></p>
+    <button id="preview" disabled>Сверить с витриной</button>
+  </section>
+  <section id="report" hidden>
+    <h2 id="heading">Проверка</h2>
+    <div id="metrics"></div>
+    <p id="note"></p>
+    <button id="apply" hidden>Обновить витрину</button>
+  </section>
+  <p id="error" role="alert"></p>
+  <footer>Розничная цена = цена поставщика + 3 000 ₽. Товары без подтверждённой стоимости остаются с пометкой «Уточнить».</footer>
+</main>
+</body></html>

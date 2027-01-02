@@ -170,6 +170,7 @@ export function applyRetailImport(state, items = [], meta = {}) {
         key,
         stock: meta.danelStock ? supplierStock : raw.askPrice ? "ask" : raw.stock || "preorder",
         kalugaQty: current?.kalugaQty || 0,
+        danelUnconfirmed: false,
         photos: current?.photos || [],
         photoSource: raw.photoSource || current?.photoSource || "",
         photoNote: raw.photoSource ? "фото из разрешённого каталога модели" : current?.photoNote || "нейтральная заглушка",
@@ -239,7 +240,7 @@ export function repriceRetail(state) {
 function stale(retail, item, now = Date.now()) {
   const hours = Number(retail.settings.staleHours || 72);
   const at = Date.parse(item.updatedAt || "");
-  return !at || at > now + 300000 || now - at >= hours * 3600000;
+  return !!item.danelUnconfirmed || !at || at > now + 300000 || now - at >= hours * 3600000;
 }
 
 export function publicRetailProduct(retail, item, now = Date.now()) {

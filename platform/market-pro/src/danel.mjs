@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { safeEqual } from "./security.mjs";
 import { parsePriceLine, productKey } from "./retail-parse.mjs";
 import { applyRetailImport, ensureRetailState } from "./retail.mjs";
@@ -22,8 +22,9 @@ export function manageDanel(state, action, now=Date.now()) {
     delete link.device;
     delete link.ticket;
     delete link.connectedAt;
+    delete link.client;
   } else if (action!=="status") return {ok:false,code:"invalid"};
-  return {ok:true, connected:Boolean(link.device), connectedAt:link.connectedAt, code,
+  return {ok:true, connected:Boolean(link.device), connectedAt:link.connectedAt, client:link.client, code,
     expiresAt:link.ticket?.expires>now ? iso(link.ticket.expires) : null,
     checkedAt:link.checkedAt, last:link.last, lastApplied:link.lastApplied,
     publishedAt:retail.suppliers.danel.lastUpdate, staleHours:Number(retail.settings.staleHours||72)};
@@ -38,13 +39,14 @@ export function acceptsDanel(state, operation, value, now=Date.now()) {
     && safeEqual(link.device,hash(value)));
 }
 
-export function pairDanel(state, code, now=Date.now()) {
+export function pairDanel(state, code, now=Date.now(), client="pc") {
   if (!acceptsDanel(state,"pair",code,now)) return denied();
   const link=state.retail.danelLink;
   const device="mpd_"+randomBytes(32).toString("hex");
   delete link.ticket;
   link.device=hash(device);
   link.connectedAt=iso(now);
+  link.client=client;
   delete link.checkedAt;
   delete link.last;
   return {ok:true,device};
@@ -110,6 +112,7 @@ export function syncDanel(state, token, body, now=Date.now()) {
     else sets.set(key,group);
   }
   const candidates=[], seen=new Map();
+  const conflicts=[];
   for (const [id,group] of sets) {
     if (!group) { result.rejected++; continue; }
     const {at,sent,category}=group;
@@ -119,7 +122,7 @@ export function syncDanel(state, token, body, now=Date.now()) {
     }
     if (prev && at===prev.at && sent===prev.sent) { result.same++; continue; }
     const items=parseGroup(group,iso(ms));
-    if (!items) { result.rejected++; continue; }
+    if (!items) { conflicts.push(category); result.rejected++; continue; }
     const existing=old.filter(p=>p.source==="danel" && normalize(p.sourceCategory||"")===normalize(category));
     const newest=existing.reduce((n,p)=>Math.max(n,Date.parse(p.updatedAt)||0),0);
     if (ms<=newest) { if (ms===newest) result.same++; else result.expired++; continue; }
@@ -134,15 +137,41 @@ export function syncDanel(state, token, body, now=Date.now()) {
     candidates.push(entry);
   }
   for (const entry of candidates) {
-    if (entry.invalid) { result.rejected++; continue; }
+    if (entry.invalid) { conflicts.push(sets.get(entry.id).category); result.rejected++; continue; }
     const {id,at,sent,items,existing}=entry;
+    // Earlier HTML exports lost SIM headings followed by a row of flags. Enrich
+    // an unambiguous exact variant in place, keeping links, watches and orders.
+    const withoutSim=p=>productKey({...p,sim:"",model:p.model.replace(/[—–]/g,"-")});
+    const legacy=new Map();
+    for(const p of existing) {
+      const k=withoutSim(p);
+      legacy.set(k,legacy.has(k)?null:p);
+    }
+    const count=new Map();
+    for(const p of items) count.set(withoutSim(p),(count.get(withoutSim(p)) || 0)+1);
+    for(const p of items) {
+      if(byKey.has(productKey(p)) || count.get(withoutSim(p))!==1) continue;
+      const base=legacy.get(withoutSim(p));
+      if(!base || (base.sim && base.sim!==p.sim) || base.stock==="sold" || seen.has(base.key)) continue;
+      base.model=p.model;
+      base.sim=p.sim;
+      base.key=productKey(p);
+    }
     const keys=new Set(items.map(productKey));
     const active=existing.filter(p=>!["unavailable","sold"].includes(p.stock));
     const missing=active.filter(p=>!keys.has(p.key));
     // Only retire omissions in a complete snapshot with substantial overlap.
     // Large cut-down lists still refresh explicitly priced rows, leaving the rest to expire.
     const full=sets.get(id).complete===true && missing.length<=Math.floor(active.length*0.25);
-    if (!full) result.partial++;
+    if (!full) {
+      result.partial++;
+      // A verified, complete but much shorter list is not proof of a sale.
+      // Keep old cards accessible but stop promising unconfirmed prices/stock.
+      if (sets.get(id).complete===true) for (const p of missing) {
+        if (p.kalugaQty>0) continue;
+        p.danelUnconfirmed=true;
+      }
+    }
     const applied=applyRetailImport(state,items,{latestAt:iso(at*1000),full:false,danelStock:true});
     if (!applied.ok || applied.skipped) throw new Error("Прайс не прошёл проверку.");
     if (full) for (const p of missing) {
@@ -160,7 +189,43 @@ export function syncDanel(state, token, body, now=Date.now()) {
     retail.suppliers.danel.productCount=Object.values(retail.products).filter(p=>!["sold","unavailable"].includes(p.stock)).length;
     link.lastApplied={...result,at:iso(now)};
   }
+  if(conflicts.length)result.conflicts=conflicts;
   link.checkedAt=iso(now);
   link.last=result;
   return {...result, publishedAt:retail.suppliers.danel.lastUpdate};
+}
+
+// Browser imports are two-phase. Recalculate on the latest state before committing.
+// Return aggregates only. A device never gets access to procurement prices or customer data.
+export function webImport(state, token, body, commit=false, now=Date.now()) {
+  if (!acceptsDanel(state,"sync",token,now) || state.retail.danelLink.client!=="web") return denied();
+  const base=state.retail;
+  const {products,settings,suppliers,danelLink}=base;
+  const draft={retail:{...base,...structuredClone({products,settings,suppliers,danelLink}),
+    priceHistory:[...base.priceHistory],importReports:[...base.importReports]}};
+  const r=syncDanel(draft,token,body,now);
+  if (!r.ok) return r;
+  let priced=0, supplier=0, preorder=0, ask=0, largeChanges=0;
+  const touched=[];
+  for(const p of Object.values(draft.retail.products)){
+    const old=products[p.id];
+    if(old && old.updatedAt===p.updatedAt && old.stock===p.stock) {
+      if(p.danelUnconfirmed && !old.danelUnconfirmed)touched.push([p.key,"unconfirmed"]);
+      continue;
+    }
+    touched.push([p.key,p.supplierPrice,p.stock,p.updatedAt,old?.supplierPrice,old?.stock,old?.updatedAt]);
+    if(["sold","unavailable"].includes(p.stock))continue;
+    if (old?.supplierPrice && p.supplierPrice && Math.abs(p.supplierPrice/old.supplierPrice-1)>.25) largeChanges++;
+    if(p.supplierPrice) priced++; else ask++;
+    if(p.stock==="supplier")supplier++;
+    if(p.stock==="preorder")preorder++;
+  }
+  const check=createHmac("sha256",token).update(JSON.stringify([body.groups,r,touched])).digest("hex");
+  const ready=!!r.applied && !r.rejected && !r.expired && !largeChanges && r.rows>0 && body.groups.every(g=>g.complete===true) &&
+    r.removed<=Math.max(1,Math.floor(r.rows*.1)) && r.added<=Math.max(20,Math.floor(r.rows*.3));
+  if(commit){
+    if(!ready || body.check!==check) return {ok:false,code:"recheck"};
+    state.retail=draft.retail;
+  }
+  return {...r,check,ready,committed:commit,priced,supplier,preorder,ask,largeChanges};
 }
