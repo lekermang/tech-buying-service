@@ -337,7 +337,7 @@ export function tickReminders(state, now = Date.now()) {
 }
 
 // An unknown condition is still shown under "Все". Availability is not a condition.
-function conditionGroup(listing) {
+export function conditionGroup(listing) {
   if (listing.source === "skupka24-catalog" && String(listing.externalId || "").startsWith("used:")) return "used";
   const condition = String(listing.condition || "").trim().toLowerCase().replace(/\s+/g, " ");
   if (/^(?:новый|новая|новое|новые|new)(?:,\s*в наличии)?$/.test(condition)) return "new";

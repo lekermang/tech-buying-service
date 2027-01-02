@@ -1,6 +1,7 @@
 import { COMMUNITIES } from "./ops.mjs";
 import { listPublicShops, searchListings, tariffOf } from "./market.mjs";
 import { publicSafeListing } from "./access.mjs";
+import { conditionGroup } from "./exchange.mjs";
 import { publicExamples } from "./examples.mjs";
 import { listAuctions, urgentBuyouts, wholesaleListings } from "./trade.mjs";
 
@@ -22,6 +23,28 @@ function belowMarket(state, listings) {
     const market = median(similar);
     return market && item.price < market;
   });
+}
+
+// Break ties only within a simultaneous import of new devices. Other slots keep their dates and positions.
+function newestCards(raw, listings) {
+  const cards = listings.slice(0, 8);
+  const batches = new Map();
+  for (let i = 0; i < listings.length; i++) {
+    const item = listings[i];
+    if (!item.official || !item.createdAt || conditionGroup(raw[i]) !== "new") continue;
+    if (!batches.has(item.createdAt)) {
+      if (i >= cards.length) continue;
+      batches.set(item.createdAt, { slots: [], items: [] });
+    }
+    const batch = batches.get(item.createdAt);
+    if (i < cards.length) batch.slots.push(i);
+    batch.items.push(item);
+  }
+  for (const { slots, items } of batches.values()) {
+    items.sort((a, b) => (b.price || 0) - (a.price || 0));
+    slots.forEach((slot, i) => { cards[slot] = items[i]; });
+  }
+  return cards;
 }
 
 export function homeBoard(state, viewer = null) {
@@ -47,7 +70,7 @@ export function homeBoard(state, viewer = null) {
     listings: listings.length,
     shops: shops.length,
     communities: COMMUNITIES.length,
-    newest: listings.slice(0, 8),
+    newest: newestCards(raw, listings),
     hot: listings.filter((item) => item.urgent || item.views > 0).slice(0, 8),
     urgent: (urgentBuyouts(state, viewer).items || []).map((item) => publicSafeListing(state, state.listings[item.id] || item, viewer)).slice(0, 8),
     wholesale: (wholesaleListings(state, viewer).items || []).map((item) => publicSafeListing(state, state.listings[item.id] || item, viewer)).slice(0, 8),
